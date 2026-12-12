@@ -17,14 +17,14 @@
  * but the bundle does not need that intermediate mapping.
  */
 import { defineConfig } from 'tsdown'
+import { CSS } from './src/client/styles.ts'
 
 /** Plugin id: the module-table key, stamped into the loader handoff. */
 const ID = '@local/dsh-advanced-model-editor'
 
 /**
- * Platform modules the shell shares into the frozen module table: the exact
- * `PLATFORM_MODULES` list `@deepseek-ai/dsh-client-web` publishes (DSH
- * 0.2.2-rc.2). Each stays an external `require`; everything else is bundled.
+ * Platform modules the shell shares into the frozen module table (DSH
+ * 0.3.0-rc.1). Each stays an external `require`; everything else is bundled.
  *
  * `test/platform-modules.test.mjs` compares this list with the installed
  * shell's own declaration, so an upgrade that adds or drops a seed module
@@ -40,9 +40,9 @@ export const PLATFORM_MODULES = [
   'zod',
   '@tanstack/react-virtual',
   '@deepseek-ai/dsh-client-store',
-  '@deepseek-ai/dsh-client-ui-slots',
-  '@deepseek-ai/dsh-client-ui-primitives',
-  '@deepseek-ai/dsh-client-ui-dockkit',
+  '@deepseek-ai/dsh-client-ui-slots/client',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
+  '@deepseek-ai/dsh-client-ui-dockkit/client',
 ]
 
 const isPlatformModule = (specifier) => PLATFORM_MODULES.includes(specifier)
@@ -96,7 +96,7 @@ export default defineConfig([
     outputOptions: {
       entryFileNames: 'client.js',
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, factory: (require) => {`,
-      footer: 'return module.exports; } });',
+      footer: `return module.exports; }, meta: () => ({ stylesheets: { 'src/client/styles.ts': { text: () => ${JSON.stringify(CSS)} } } }) });`,
       intro: 'var module = { exports: {} }; var exports = module.exports;',
     },
   },

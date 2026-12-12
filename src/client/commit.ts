@@ -69,10 +69,10 @@ export async function commit(request: CommitRequest): Promise<CommitOutcome> {
         ref: request.credential.ref,
         value: request.credential.value,
       })
-      if (!response.result.ok)
+      if (!response.ok)
         return {
           kind: 'credential-failed',
-          message: response.result.error.message,
+          message: response.error.message,
         }
     } catch (error) {
       return { kind: 'credential-failed', message: responseMessage(error) }
@@ -117,8 +117,8 @@ export async function removeProfile(
       const response = await request.api.credentials.unset({
         ref: request.credentialRef,
       })
-      if (!response.result.ok)
-        return { kind: 'failed', message: response.result.error.message }
+      if (!response.ok)
+        return { kind: 'failed', message: response.error.message }
     } catch (error) {
       return { kind: 'failed', message: responseMessage(error) }
     }

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { reasoningLevelChoices } from '../choices.ts'
 import { tr } from '../i18n.ts'
 import { isObject } from '../utils.ts'

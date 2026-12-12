@@ -1,23 +1,22 @@
+import { protocolChoices, reasoningLevelChoices } from './choices.ts'
 import { compatFields } from './compat.ts'
 import {
   BUDGET_LEVELS,
   CACHE_RETENTIONS,
   GEMINI_PROTOCOL,
   GEMINI_REASONING_LEVELS,
+  MAX_IMAGE_BYTES,
   MAX_TIMER_DELAY_MS,
   MODALITIES,
   OFFICIAL_REASONING,
   OFFICIAL_THINKING,
-  PROTOCOLS,
-  THINKING_LEVELS,
   TOOL_UPDATES,
   TRANSPORTS,
 } from './constants.ts'
 import type {
   BudgetLevel,
   CacheRetention,
-  Protocol,
-  ThinkingLevel,
+  SettingsNamespaceView,
   ToolUpdate,
   Transport,
 } from './types.ts'
@@ -64,7 +63,8 @@ export function validateCompat(
     errors.push(tr('validation.object', { field: path }))
     return
   }
-  for (const field of compatFields(api)) {
+  const fields = compatFields(api)
+  for (const field of fields) {
     if (!owns(value, field.key)) continue
     const entry = value[field.key]
     const label = `${path}.${field.key}`
@@ -86,6 +86,15 @@ export function validateCompat(
     } else if (!isObject(entry)) {
       errors.push(tr('validation.object', { field: label }))
     }
+  }
+  const allowedKeys = new Set(fields.map((field) => field.key))
+  if (
+    allowedKeys.has('supportsMidConvoToolChanges') &&
+    allowedKeys.has('supportsMidConvoSystemMessages') &&
+    value.supportsMidConvoToolChanges === true &&
+    value.supportsMidConvoSystemMessages === false
+  ) {
+    errors.push(tr('validation.midConvoToolsRequireSystemMessages'))
   }
   // A key the route's protocol does not offer is dropped by the save path's
   // filter (`filterCompatForProtocol`), which owns that rule. Rejecting it here
@@ -110,14 +119,16 @@ export function validateReasoningEfforts(
   value: unknown,
   path: string,
   errors: string[],
+  namespace?: SettingsNamespaceView,
 ): void {
   if (value === false) return
   if (!isObject(value) || Object.keys(value).length === 0) {
     errors.push(tr('validation.efforts'))
     return
   }
+  const allowedLevels = reasoningLevelChoices(namespace)
   for (const [level, wire] of Object.entries(value)) {
-    if (!THINKING_LEVELS.includes(level as ThinkingLevel))
+    if (!allowedLevels.includes(level))
       errors.push(tr('validation.invalid', { field: `${path}.${level}` }))
     if (level === 'off') {
       if (wire !== null && typeof wire !== 'string')
@@ -136,7 +147,7 @@ export function validateReasoningEfforts(
  *
  * pi-ai's Gemini implementation resolves a level through the model's
  * `thinkingLevelMap` and throws unless the result is `minimal`, `low`,
- * `medium`, or `high`. A level or a wire value outside that vocabulary is
+ * `medium`, `high`, or `xhigh`. A level or a wire value outside that vocabulary is
  * therefore a configuration that saves and then fails every request, so it is
  * refused here — in the route's own card and in the create form alike.
  * @param value - the drafted efforts, `false`, or a non-map.
@@ -173,6 +184,7 @@ export function validateModel(
   path: string,
   requireId: boolean = true,
   api?: string,
+  namespace?: SettingsNamespaceView,
 ): string[] {
   const errors: string[] = []
   if (!isObject(model)) return [tr('validation.object', { field: path })]
@@ -202,6 +214,7 @@ export function validateModel(
       model.reasoningEfforts,
       `${path}.reasoningEfforts`,
       errors,
+      namespace,
     )
     validateProtocolReasoningEfforts(
       model.reasoningEfforts,
@@ -271,7 +284,10 @@ export function validateRetryPolicy(value: unknown): string[] {
  * @param profile - the profile about to be written.
  * @returns the localized failures; empty when the profile may be saved.
  */
-export function validateProfile(profile: unknown): string[] {
+export function validateProfile(
+  profile: unknown,
+  namespace?: SettingsNamespaceView,
+): string[] {
   const errors: string[] = []
   if (!isObject(profile))
     return [tr('validation.object', { field: tr('provider.label') })]
@@ -288,7 +304,11 @@ export function validateProfile(profile: unknown): string[] {
       (typeof profile[field] !== 'string' || profile[field].trim().length === 0)
     )
       errors.push(tr('validation.invalid', { field: tr(`field.${field}`) }))
-  if (owns(profile, 'api') && !PROTOCOLS.includes(profile.api as Protocol))
+  if (
+    owns(profile, 'api') &&
+    (typeof profile.api !== 'string' ||
+      !protocolChoices(namespace).includes(profile.api))
+  )
     errors.push(tr('validation.protocol'))
   for (const field of ['defaultContextWindow', 'defaultMaxTokens'])
     if (owns(profile, field))
@@ -317,7 +337,8 @@ export function validateProfile(profile: unknown): string[] {
     errors.push(tr('validation.headers'))
   if (
     owns(profile, 'reasoning') &&
-    !THINKING_LEVELS.includes(profile.reasoning as ThinkingLevel)
+    (typeof profile.reasoning !== 'string' ||
+      !reasoningLevelChoices(namespace).includes(profile.reasoning))
   )
     errors.push(tr('validation.reasoning'))
   if (owns(profile, 'thinkingBudgets')) {
@@ -371,7 +392,9 @@ export function validateProfile(profile: unknown): string[] {
     'maxRequestImageBytes',
     'maxRequestImages',
     'imageOffloadCountQuantum',
+    'requestImageBudgetCount',
     'requestImagePixelBudget',
+    'requestImageMaxDimension',
     'requestImageMaxBytes',
   ])
     if (owns(profile, field))
@@ -383,6 +406,19 @@ export function validateProfile(profile: unknown): string[] {
         Number.MAX_SAFE_INTEGER,
         true,
       )
+  if (
+    owns(profile, 'maxRequestImageBytes') &&
+    owns(profile, 'requestImageBudgetCount') &&
+    typeof profile.maxRequestImageBytes === 'number' &&
+    typeof profile.requestImageBudgetCount === 'number' &&
+    Number.isSafeInteger(profile.maxRequestImageBytes) &&
+    Number.isSafeInteger(profile.requestImageBudgetCount) &&
+    profile.maxRequestImageBytes >= 1 &&
+    profile.requestImageBudgetCount >= 1 &&
+    profile.requestImageBudgetCount >
+      Math.floor(profile.maxRequestImageBytes / 4)
+  )
+    errors.push(tr('validation.imageBudgetExceedsBytes'))
   // The offload step is bounded by the count it removes from, so the adapter
   // refuses a quantum larger than the request's own image cap.
   if (
@@ -413,6 +449,7 @@ export function validateProfile(profile: unknown): string[] {
             tr('modelIndex', { index: index + 1 }),
             true,
             api,
+            namespace,
           ),
         )
         if (isObject(entry) && typeof entry.id === 'string') {
@@ -429,7 +466,13 @@ export function validateProfile(profile: unknown): string[] {
     else
       for (const [id, entry] of Object.entries(profile.modelOverrides))
         errors.push(
-          ...validateModel(entry, tr('overrideId', { id }), false, api),
+          ...validateModel(
+            entry,
+            tr('overrideId', { id }),
+            false,
+            api,
+            namespace,
+          ),
         )
   }
   if (owns(profile, 'models') && owns(profile, 'modelOverrides'))
@@ -526,6 +569,33 @@ export function validateOfficialProfile(profile: unknown): string[] {
         field: tr('field.imageOffloadCountQuantum'),
         max: tr('field.maxImagesPerRequest'),
       }),
+    )
+  if (owns(profile, 'fileUploadConcurrency'))
+    numberError(
+      profile.fileUploadConcurrency,
+      'field.fileUploadConcurrency',
+      errors,
+      1,
+      3,
+      true,
+    )
+  if (owns(profile, 'fileUploadMaxRetries'))
+    numberError(
+      profile.fileUploadMaxRetries,
+      'field.fileUploadMaxRetries',
+      errors,
+      0,
+      2,
+      true,
+    )
+  if (owns(profile, 'fileUploadRetryDelayMs'))
+    numberError(
+      profile.fileUploadRetryDelayMs,
+      'field.fileUploadRetryDelayMs',
+      errors,
+      1,
+      MAX_TIMER_DELAY_MS,
+      true,
     )
   // The listing refresh interval is the one delay where zero is meaningful: it
   // refreshes on every access and turns automatic refresh off.
@@ -651,7 +721,10 @@ export function validateOfficialProfile(profile: unknown): string[] {
           const hasImage =
             Array.isArray(modalities) && modalities.includes('image')
           if (!hasImage) {
-            if (owns(entry, 'imagePixelBudget') || owns(entry, 'imageMaxBytes'))
+            if (
+              owns(entry, 'imagePixelBudget') ||
+              owns(entry, 'imageTargetBytes')
+            )
               errors.push(tr('validation.textOnlyImageLimits'))
           } else {
             if (owns(entry, 'imagePixelBudget')) {
@@ -667,13 +740,13 @@ export function validateOfficialProfile(profile: unknown): string[] {
                 )
               }
             }
-            if (owns(entry, 'imageMaxBytes')) {
+            if (owns(entry, 'imageTargetBytes')) {
               numberError(
-                entry.imageMaxBytes,
-                'field.imageMaxBytes',
+                entry.imageTargetBytes,
+                'field.imageTargetBytes',
                 errors,
                 1,
-                Number.MAX_SAFE_INTEGER,
+                MAX_IMAGE_BYTES,
                 true,
               )
             }

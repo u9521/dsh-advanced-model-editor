@@ -1,5 +1,5 @@
 import * as React from 'react'
-import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { tr } from '../i18n.ts'
 import { discoveredModelProfile } from '../state.ts'
 import type { ModelProfile } from '../types.ts'

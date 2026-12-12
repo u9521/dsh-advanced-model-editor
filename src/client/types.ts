@@ -17,6 +17,8 @@ export type ToolUpdate = 'in-history' | 'addition-only'
 
 export type BudgetLevel = 'minimal' | 'low' | 'medium' | 'high'
 
+export type PromptCacheKeyMode = 'auto' | 'enabled' | 'disabled'
+
 export type ChatTemplateKwargValue =
   | string
   | number
@@ -37,6 +39,8 @@ export interface CompatProfile {
   maxTokensField?: string
   requiresToolResultName?: boolean
   requiresAssistantAfterToolResult?: boolean
+  requiresNonNullAssistantContent?: boolean
+  requiresToolsWithToolHistory?: boolean
   requiresThinkingAsText?: boolean
   requiresReasoningContentOnAssistantMessages?: boolean
   chatTemplateKwargs?: Record<string, ChatTemplateKwargValue>
@@ -47,6 +51,7 @@ export interface CompatProfile {
   supportsStrictMode?: boolean
   supportsMaxOutputTokens?: boolean
   cacheControlFormat?: string
+  promptCacheKeyMode?: PromptCacheKeyMode
   supportsLongCacheRetention?: boolean
   supportsEagerToolInputStreaming?: boolean
   supportsCacheControlOnTools?: boolean
@@ -54,6 +59,9 @@ export interface CompatProfile {
   forceAdaptiveThinking?: boolean
   allowEmptySignature?: boolean
   supportsStrictTools?: boolean
+  supportsMessageThreads?: boolean
+  supportsMidConvoSystemMessages?: boolean
+  supportsMidConvoToolChanges?: boolean
 }
 
 export interface ReasoningEfforts {
@@ -69,7 +77,7 @@ export interface ModelProfile {
   input?: Modality[]
   inputModalities?: Modality[]
   imagePixelBudget?: number | 'low'
-  imageMaxBytes?: number
+  imageTargetBytes?: number
   systemPromptUpdate?: 'in-history'
   toolUpdate?: ToolUpdate
   reasoningEfforts?: false | ReasoningEfforts
@@ -141,7 +149,11 @@ export interface ProviderProfile {
   maxRequestImages?: number
   /** Oldest occurrences offloaded per count overflow; at most {@link maxRequestImages}. */
   imageOffloadCountQuantum?: number
+  /** Equal-share image count used to derive the per-image byte budget. */
+  requestImageBudgetCount?: number
   requestImagePixelBudget?: number
+  /** Maximum normalized pixel edge for one request image. */
+  requestImageMaxDimension?: number
   requestImageMaxBytes?: number
   retryPolicy?: RetryPolicyConfig
   [key: string]: unknown
@@ -166,6 +178,9 @@ export interface OfficialProfile {
   imageOffloadByteQuantum?: number
   inlineImageOffloadByteQuantum?: number
   imageOffloadCountQuantum?: number
+  fileUploadConcurrency?: number
+  fileUploadMaxRetries?: number
+  fileUploadRetryDelayMs?: number
   filesApiTimeoutMs?: number
   fileExpiresAfterSeconds?: number
   fileRefreshMarginSeconds?: number
@@ -206,6 +221,7 @@ export interface CredentialInfo {
   configured: boolean
   source?: string
   writable: boolean
+  masked?: string
 }
 
 export interface ProviderRow {
@@ -238,9 +254,16 @@ export type SettingsPathOp =
   | { op: 'set'; path: string[]; value: unknown }
   | { op: 'unset'; path: string[] }
 
-export interface RpcEnvelope {
-  result:
-    { ok: true; value: unknown } | { ok: false; error: { message: string } }
+export type RemoteResult<T = unknown> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: { readonly message: string } }
+
+export interface ModelDiscoveryInput {
+  settingsNs?: string
+  provider?: string
+  baseURL?: string
+  api?: string
+  apiKey?: string
 }
 
 /**
@@ -251,13 +274,19 @@ export interface RpcEnvelope {
  */
 export interface ModelApi {
   llm: {
-    providers(input?: unknown): Promise<RpcEnvelope>
-    discoverModels(input?: unknown): Promise<RpcEnvelope>
+    providers(
+      input?: unknown,
+    ): Promise<RemoteResult<{ providers: ProviderRow[] }>>
+    discoverModels(
+      input?: ModelDiscoveryInput,
+    ): Promise<RemoteResult<{ models: DiscoveredModel[] }>>
   }
   credentials: {
-    describe(input?: unknown): Promise<RpcEnvelope>
-    set(input: unknown): Promise<RpcEnvelope>
-    unset(input: unknown): Promise<RpcEnvelope>
+    describe(
+      input?: readonly string[],
+    ): Promise<RemoteResult<Record<string, CredentialInfo>>>
+    set(input: { ref: string; value: string }): Promise<RemoteResult<void>>
+    unset(input: { ref: string }): Promise<RemoteResult<void>>
   }
 }
 

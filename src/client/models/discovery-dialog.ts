@@ -1,15 +1,13 @@
 import * as React from 'react'
-import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { disclosedModalities } from '../state.ts'
-import type { DiscoveredModel, RpcEnvelope } from '../types.ts'
+import type { DiscoveredModel, ModelApi } from '../types.ts'
 import { tr } from '../i18n.ts'
 import { formatCapacity, responseMessage, valueOf } from '../utils.ts'
 
 export interface DiscoveryProbe {
   clientApi: {
-    llm: {
-      discoverModels(input: unknown): Promise<RpcEnvelope>
-    }
+    llm: Pick<ModelApi['llm'], 'discoverModels'>
   }
   settingsNs?: string
   provider?: string
@@ -53,7 +51,7 @@ export function ModelDiscoveryDialog({
         if (probe.baseURL) request.baseURL = probe.baseURL
         if (probe.api) request.api = probe.api
         if (probe.apiKey) request.apiKey = probe.apiKey
-        const response = valueOf<{ models?: DiscoveredModel[] }>(
+        const response = valueOf(
           await probe.clientApi.llm.discoverModels(request),
         )
         if (active) {

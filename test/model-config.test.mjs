@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  MAX_IMAGE_BYTES,
   OFFICIAL_FIELDS,
   OFFICIAL_REASONING,
   PROFILE_FIELDS,
@@ -25,6 +26,7 @@ import {
 } from '../src/client/state.ts'
 import {
   createDefaultReasoningEfforts,
+  profileFieldChoices,
   protocolReasoningLevels,
 } from '../src/client/choices.ts'
 import { formatCapacity, parseCapacity } from '../src/client/utils.ts'
@@ -165,7 +167,9 @@ test('declares every llm-pi-ai provider field', () => {
     'maxRequestImageBytes',
     'maxRequestImages',
     'imageOffloadCountQuantum',
+    'requestImageBudgetCount',
     'requestImagePixelBudget',
+    'requestImageMaxDimension',
     'requestImageMaxBytes',
     'retryPolicy',
   ])
@@ -194,7 +198,9 @@ test('declares every llm-pi-ai provider field', () => {
     'maxRequestImageBytes',
     'maxRequestImages',
     'imageOffloadCountQuantum',
+    'requestImageBudgetCount',
     'requestImagePixelBudget',
+    'requestImageMaxDimension',
     'requestImageMaxBytes',
     'retryPolicy',
   ]
@@ -216,6 +222,9 @@ test('declares every llm-pi-ai provider field', () => {
     'imageOffloadByteQuantum',
     'inlineImageOffloadByteQuantum',
     'imageOffloadCountQuantum',
+    'fileUploadConcurrency',
+    'fileUploadMaxRetries',
+    'fileUploadRetryDelayMs',
     'filesApiTimeoutMs',
     'fileExpiresAfterSeconds',
     'fileRefreshMarginSeconds',
@@ -424,7 +433,7 @@ test('accepts valid official profile with vision and Files API settings', () => 
         contextWindow: 1000000,
         inputModalities: ['text', 'image'],
         imagePixelBudget: 4194304,
-        imageMaxBytes: 1048576,
+        imageTargetBytes: 1048576,
         systemPromptUpdate: 'in-history',
       },
       {
@@ -437,7 +446,7 @@ test('accepts valid official profile with vision and Files API settings', () => 
         name: 'DeepSeek-V4-Flash-Vision-Exp',
         inputModalities: ['text', 'image'],
         imagePixelBudget: 'low',
-        imageMaxBytes: 1048576,
+        imageTargetBytes: 1048576,
       },
     ],
   }
@@ -674,19 +683,21 @@ test('creates default custom reasoning efforts in order from off to max', () => 
 
 test('a Gemini route offers only the levels its implementation resolves', () => {
   // pi-ai's Gemini implementation throws unless the level it resolves lands on
-  // one of four names, so a fresh map for such a route holds exactly those and
+  // one of five names, so a fresh map for such a route holds exactly those and
   // no `off`, whose value the implementation never reads as a level.
   assert.deepEqual(protocolReasoningLevels('google-generative-ai'), [
     'minimal',
     'low',
     'medium',
     'high',
+    'xhigh',
   ])
   assert.deepEqual(createDefaultReasoningEfforts('google-generative-ai'), {
     minimal: 'minimal',
     low: 'low',
     medium: 'medium',
     high: 'high',
+    xhigh: 'xhigh',
   })
   // Every other protocol keeps the schema's full set, including an unset one.
   for (const api of [undefined, 'openai-completions', 'anthropic-messages'])
@@ -710,13 +721,18 @@ test('refuses reasoning a Gemini route cannot send and accepts what it can', () 
     validateProfile({
       api: 'google-generative-ai',
       models: [
-        { id: 'gemini-3-pro', reasoningEfforts: { low: 'low', high: 'high' } },
+        {
+          id: 'gemini-3-pro',
+          reasoningEfforts: { low: 'low', high: 'high', xhigh: 'xhigh' },
+        },
       ],
     }),
     [],
   )
-  // A level outside the four names would fail at request time, not at save.
-  assert.deepEqual(geminiErrors({ xhigh: 'xhigh' }), ['validation.geminiLevel'])
+  assert.deepEqual(geminiErrors({ xhigh: 'xhigh' }), [])
+  // A level outside the five names would fail at request time, not at save.
+  assert.deepEqual(geminiErrors({ max: 'max' }), ['validation.geminiLevel'])
+  assert.deepEqual(geminiErrors({ off: 'off' }), ['validation.geminiLevel'])
   // An alias resolving to one of the names is legal: the implementation
   // compares the resolved string, not the configured spelling.
   assert.deepEqual(geminiErrors({ high: 'HIGH' }), [])
@@ -948,4 +964,295 @@ test('accepts the official listing timing fields, including a zero refresh', () 
   assert.deepEqual(validateOfficialProfile({ modelsMaxAgeMs: 0 }), [])
   assert.equal(validateOfficialProfile({ modelsMaxAgeMs: -1 }).length, 1)
   assert.equal(validateOfficialProfile({ modelsTimeoutMs: 0 }).length, 1)
+})
+
+test('validates requestImageBudgetCount, requestImageMaxDimension, and image byte budget cross-check', () => {
+  const base = { api: 'openai-completions', models: [] }
+  assert.deepEqual(
+    validateProfile({
+      ...base,
+      maxRequestImageBytes: 20,
+      requestImageBudgetCount: 5,
+      requestImageMaxDimension: 2048,
+    }),
+    [],
+  )
+  // When maxRequestImageBytes is omitted, requestImageBudgetCount has no byte cap to violate.
+  assert.deepEqual(
+    validateProfile({ ...base, requestImageBudgetCount: 100 }),
+    [],
+  )
+  // Floor division: 19 / 4 = 4 allowed, 5 rejected.
+  assert.deepEqual(
+    validateProfile({
+      ...base,
+      maxRequestImageBytes: 19,
+      requestImageBudgetCount: 4,
+    }),
+    [],
+  )
+  assert.deepEqual(
+    validateProfile({
+      ...base,
+      maxRequestImageBytes: 19,
+      requestImageBudgetCount: 5,
+    }),
+    ['validation.imageBudgetExceedsBytes'],
+  )
+  // Both fields require positive integers.
+  assert.equal(
+    validateProfile({ ...base, requestImageBudgetCount: 0 }).length,
+    1,
+  )
+  assert.equal(
+    validateProfile({ ...base, requestImageBudgetCount: 1.5 }).length,
+    1,
+  )
+  assert.equal(
+    validateProfile({ ...base, requestImageMaxDimension: 0 }).length,
+    1,
+  )
+  assert.equal(
+    validateProfile({ ...base, requestImageMaxDimension: 1024.5 }).length,
+    1,
+  )
+})
+
+test('validates official file upload retry fields and imageTargetBytes', () => {
+  assert.ok(OFFICIAL_FIELDS.includes('fileUploadConcurrency'))
+  assert.ok(OFFICIAL_FIELDS.includes('fileUploadMaxRetries'))
+  assert.ok(OFFICIAL_FIELDS.includes('fileUploadRetryDelayMs'))
+
+  assert.deepEqual(
+    validateOfficialProfile({
+      fileUploadConcurrency: 1,
+      fileUploadMaxRetries: 0,
+      fileUploadRetryDelayMs: 1,
+      models: [
+        {
+          id: 'vision',
+          inputModalities: ['text', 'image'],
+          imageTargetBytes: 1,
+        },
+        {
+          id: 'vision-max',
+          inputModalities: ['image'],
+          imageTargetBytes: MAX_IMAGE_BYTES,
+        },
+      ],
+    }),
+    [],
+  )
+  assert.deepEqual(
+    validateOfficialProfile({
+      fileUploadConcurrency: 3,
+      fileUploadMaxRetries: 2,
+      fileUploadRetryDelayMs: 500,
+    }),
+    [],
+  )
+
+  assert.match(
+    validateOfficialProfile({ fileUploadConcurrency: 0 }).join(' '),
+    /validation\.number/,
+  )
+  assert.match(
+    validateOfficialProfile({ fileUploadConcurrency: 4 }).join(' '),
+    /validation\.number/,
+  )
+  assert.match(
+    validateOfficialProfile({ fileUploadMaxRetries: -1 }).join(' '),
+    /validation\.number/,
+  )
+  assert.match(
+    validateOfficialProfile({ fileUploadMaxRetries: 3 }).join(' '),
+    /validation\.number/,
+  )
+  assert.match(
+    validateOfficialProfile({ fileUploadRetryDelayMs: 0 }).join(' '),
+    /validation\.number/,
+  )
+
+  // imageTargetBytes bounds (1..32 MiB) and text-only model rejection.
+  assert.match(
+    validateOfficialProfile({
+      models: [{ id: 'text-only', imageTargetBytes: 1024 }],
+    }).join(' '),
+    /validation\.textOnlyImageLimits/,
+  )
+  assert.match(
+    validateOfficialProfile({
+      models: [
+        {
+          id: 'text-declared',
+          inputModalities: ['text'],
+          imageTargetBytes: 1024,
+        },
+      ],
+    }).join(' '),
+    /validation\.textOnlyImageLimits/,
+  )
+  assert.match(
+    validateOfficialProfile({
+      models: [
+        {
+          id: 'vision-zero',
+          inputModalities: ['text', 'image'],
+          imageTargetBytes: 0,
+        },
+      ],
+    }).join(' '),
+    /validation\.number/,
+  )
+  assert.match(
+    validateOfficialProfile({
+      models: [
+        {
+          id: 'vision-over',
+          inputModalities: ['text', 'image'],
+          imageTargetBytes: MAX_IMAGE_BYTES + 1,
+        },
+      ],
+    }).join(' '),
+    /validation\.number/,
+  )
+})
+
+test('validates and filters new 0.3.0-rc.1 compat fields and anthropic mid-convo dependency', () => {
+  // google-generative-ai supports only supportsStrictMode
+  assert.deepEqual(
+    validateProfile({
+      api: 'google-generative-ai',
+      compat: { supportsStrictMode: true },
+    }),
+    [],
+  )
+  const geminiStripped = stripModelCompat(
+    {
+      api: 'google-generative-ai',
+      compat: { supportsStrictMode: false, supportsStore: true },
+      models: [
+        {
+          id: 'gemini-2.5-pro',
+          compat: { supportsStrictMode: true, thinkingFormat: 'openai' },
+        },
+      ],
+    },
+    'google-generative-ai',
+  )
+  assert.deepEqual(geminiStripped.compat, { supportsStrictMode: false })
+  assert.deepEqual(geminiStripped.models[0].compat, {
+    supportsStrictMode: true,
+  })
+
+  // promptCacheKeyMode enum on completions and responses
+  for (const mode of ['auto', 'enabled', 'disabled']) {
+    assert.deepEqual(
+      validateProfile({
+        api: 'openai-completions',
+        compat: { promptCacheKeyMode: mode },
+      }),
+      [],
+    )
+    assert.deepEqual(
+      validateProfile({
+        api: 'openai-responses',
+        compat: { promptCacheKeyMode: mode },
+      }),
+      [],
+    )
+  }
+  assert.match(
+    validateProfile({
+      api: 'openai-responses',
+      compat: { promptCacheKeyMode: 'always' },
+    }).join(' '),
+    /validation\.invalid/,
+  )
+
+  // anthropic-messages mid-conversation tool changes vs system messages cross-check
+  assert.deepEqual(
+    validateProfile({
+      api: 'anthropic-messages',
+      compat: {
+        supportsMidConvoToolChanges: true,
+        supportsMidConvoSystemMessages: false,
+      },
+    }),
+    ['validation.midConvoToolsRequireSystemMessages'],
+  )
+  assert.deepEqual(
+    validateProfile({
+      api: 'anthropic-messages',
+      compat: { supportsMidConvoToolChanges: true },
+    }),
+    [],
+  )
+  assert.deepEqual(
+    validateProfile({
+      api: 'anthropic-messages',
+      compat: {
+        supportsMidConvoToolChanges: true,
+        supportsMidConvoSystemMessages: true,
+      },
+    }),
+    [],
+  )
+  assert.deepEqual(
+    validateProfile({
+      api: 'anthropic-messages',
+      models: [
+        {
+          id: 'claude',
+          compat: {
+            supportsMidConvoToolChanges: true,
+            supportsMidConvoSystemMessages: false,
+          },
+        },
+      ],
+    }),
+    ['validation.midConvoToolsRequireSystemMessages'],
+  )
+})
+
+test('planSave orders writes using dynamic profileFieldChoices when namespace schema is supplied', () => {
+  const namespace = {
+    ns: SETTINGS_NS,
+    revision: 1,
+    schema: {
+      type: 'object',
+      dict: {
+        providers: {
+          type: 'dict',
+          inner: {
+            type: 'object',
+            dict: {
+              requestImageMaxDimension: { type: 'number' },
+              baseURL: { type: 'string' },
+              apiKeyEnv: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  }
+  assert.deepEqual(profileFieldChoices(namespace), [
+    'requestImageMaxDimension',
+    'baseURL',
+    'apiKeyEnv',
+  ])
+  const plan = planSave({
+    row: rowFor('cpa'),
+    draft: { baseURL: 'https://x.example/v1', requestImageMaxDimension: 2048 },
+    baseline: { profile: {}, explicit: {} },
+    explicit: { baseURL: true, requestImageMaxDimension: true },
+    keyValue: '',
+    keyRef: 'CPA_API_KEY',
+    chosen: ['baseURL', 'requestImageMaxDimension'],
+    namespace,
+  })
+  assert.deepEqual(
+    plan.ops.map((op) => op.path.at(-1)),
+    ['requestImageMaxDimension', 'baseURL'],
+  )
 })

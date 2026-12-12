@@ -91,10 +91,12 @@ export const en: LocaleDictionary = {
     input: 'Input modalities',
     inputModalities: 'Input modalities',
     imagePixelBudget: 'Image pixel budget',
-    imageMaxBytes: 'Image max bytes',
+    imageTargetBytes: 'Image target bytes',
     maxRequestImageBytes: 'Max request image bytes',
     maxRequestImages: 'Max request images',
+    requestImageBudgetCount: 'Request image budget count',
     requestImagePixelBudget: 'Request image pixel budget',
+    requestImageMaxDimension: 'Request image max dimension',
     requestImageMaxBytes: 'Request image max bytes',
     maxRequestFilesBytes: 'Max request files bytes',
     maxInlineRequestImageBytes: 'Max inline request image bytes',
@@ -104,6 +106,9 @@ export const en: LocaleDictionary = {
     imageOffloadCountQuantum: 'Image offload count quantum',
     modelsTimeoutMs: 'Model listing timeout (ms)',
     modelsMaxAgeMs: 'Model listing refresh interval (ms)',
+    fileUploadConcurrency: 'File upload concurrency',
+    fileUploadMaxRetries: 'File upload max retries',
+    fileUploadRetryDelayMs: 'File upload retry delay (ms)',
     filesApiTimeoutMs: 'Files API timeout (ms)',
     fileExpiresAfterSeconds: 'File expiry (seconds)',
     fileRefreshMarginSeconds: 'File refresh margin (seconds)',
@@ -143,8 +148,10 @@ export const en: LocaleDictionary = {
     officialDefaultContextWindow: '1M',
     officialMaxTokens: '256K',
     imagePixelBudget: '640K or low',
-    imageMaxBytes: '1M',
+    imageTargetBytes: '2M',
+    requestImageBudgetCount: '20',
     requestImagePixelBudget: '4M',
+    requestImageMaxDimension: '2048',
     requestImageMaxBytes: '1M',
     maxRequestImages: '50',
     maxRequestImageBytes: '20M',
@@ -156,6 +163,9 @@ export const en: LocaleDictionary = {
     imageOffloadCountQuantum: '20',
     modelsTimeoutMs: '5000',
     modelsMaxAgeMs: '600000',
+    fileUploadConcurrency: '3',
+    fileUploadMaxRetries: '2',
+    fileUploadRetryDelayMs: '500',
     filesApiTimeoutMs: '60000',
     fileExpiresAfterSeconds: '604800',
     fileRefreshMarginSeconds: '3600',
@@ -210,9 +220,9 @@ export const en: LocaleDictionary = {
       'Credential reference must be a valid environment variable name.',
     protocol: 'API protocol is invalid.',
     geminiLevel:
-      'Gemini accepts only minimal, low, medium, and high reasoning levels; {level} is not one of them.',
+      'Gemini accepts only minimal, low, medium, high, and xhigh reasoning levels; {level} is not one of them.',
     geminiValue:
-      'Gemini resolves {level} through its thinking level map, so the wire value must be minimal, low, medium, or high.',
+      'Gemini resolves {level} through its thinking level map, so the wire value must be minimal, low, medium, high, or xhigh.',
     modalitiesRequired: 'Default input modalities must be non-empty.',
     headers: 'Headers are invalid.',
     reasoning: 'Default reasoning level is invalid.',
@@ -230,6 +240,10 @@ export const en: LocaleDictionary = {
     duplicateProvider: 'This Provider ID already exists.',
     noBuiltIn: 'No built-in providers are available to add.',
     quantumExceedsMax: '{field} cannot exceed its corresponding limit.',
+    imageBudgetExceedsBytes:
+      'Max request image bytes must allow at least 4 bytes per budgeted image.',
+    midConvoToolsRequireSystemMessages:
+      'Mid-conversation tool changes require mid-conversation system message support.',
     fileRefreshOrder: 'File refresh margin must be less than file expiry.',
     textOnlyImageLimits: 'Text-only models cannot declare image parameters.',
     thinkingDisabledReasoning:
@@ -357,6 +371,10 @@ export const en: LocaleDictionary = {
       requiresToolResultName: 'Tool results require name',
       requiresAssistantAfterToolResult:
         'Assistant message required after tool result',
+      requiresNonNullAssistantContent:
+        'Non-null content required on assistant messages',
+      requiresToolsWithToolHistory:
+        'Include empty tools array with tool history',
       requiresThinkingAsText: 'Thinking content required as text',
       requiresReasoningContentOnAssistantMessages:
         'reasoning_content required on replayed messages',
@@ -367,6 +385,7 @@ export const en: LocaleDictionary = {
       supportsStrictMode: 'Strict tool mode support',
       supportsMaxOutputTokens: 'max_output_tokens support',
       cacheControlFormat: 'Prompt cache marker format',
+      promptCacheKeyMode: 'Prompt cache key mode',
       supportsLongCacheRetention: 'Long cache retention support',
       supportsEagerToolInputStreaming: 'Eager tool input streaming support',
       supportsCacheControlOnTools: 'Cache control on tools support',
@@ -374,6 +393,10 @@ export const en: LocaleDictionary = {
       forceAdaptiveThinking: 'Force adaptive thinking',
       allowEmptySignature: 'Allow empty thinking signature',
       supportsStrictTools: 'Strict tools support',
+      supportsMessageThreads: 'Message threads support',
+      supportsMidConvoSystemMessages:
+        'Mid-conversation system messages support',
+      supportsMidConvoToolChanges: 'Mid-conversation tool changes support',
       chatTemplateKwargs: 'Chat template kwargs',
       chatTemplateKwargsPlaceholder:
         '{"enable_thinking": {"$var": "thinking.enabled"}}',
@@ -406,6 +429,11 @@ export const en: LocaleDictionary = {
     cacheControlFormat: {
       anthropic: 'Anthropic',
     },
+    promptCacheKeyMode: {
+      auto: 'Auto',
+      enabled: 'Enabled',
+      disabled: 'Disabled',
+    },
     boolean: { supported: 'Supported', unsupported: 'Unsupported' },
     retry: {
       modeLabel: 'Retry mode',
@@ -427,7 +455,7 @@ export const en: LocaleDictionary = {
       input: 'Input modalities',
       inputModalities: 'Input modalities',
       imagePixelBudget: 'Image pixel budget',
-      imageMaxBytes: 'Image max bytes',
+      imageTargetBytes: 'Image target bytes',
       systemPromptUpdate: 'System prompt update',
       toolUpdate: 'Tool update mode',
       reasoningEfforts: 'Reasoning effort mapping',

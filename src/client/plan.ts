@@ -1,4 +1,4 @@
-import { PROFILE_FIELDS } from './constants.ts'
+import { profileFieldChoices } from './choices.ts'
 import type { CredentialWrite } from './commit.ts'
 import { diffProfile } from './commit.ts'
 import { stripModelCompat } from './state.ts'
@@ -6,6 +6,7 @@ import type {
   EditorState,
   ProviderProfile,
   ProviderRow,
+  SettingsNamespaceView,
   SettingsPathOp,
 } from './types.ts'
 import { equal, owns } from './utils.ts'
@@ -36,6 +37,8 @@ export interface SavePlanInput {
   keyRef: string
   /** The fields the route's schema offers, in declaration order. */
   chosen: readonly string[]
+  /** Optional namespace view for deriving live profile fields from schema. */
+  namespace?: SettingsNamespaceView
 }
 
 /**
@@ -56,7 +59,11 @@ export function planSave(input: SavePlanInput): SavePlan {
   const wasExplicit = input.baseline.explicit
   const ops: SettingsPathOp[] = []
 
-  for (const field of PROFILE_FIELDS) {
+  const fieldOrder = new Set([
+    ...profileFieldChoices(input.namespace),
+    ...input.chosen,
+  ])
+  for (const field of fieldOrder) {
     // A field the route's schema does not offer is not this route's to write.
     if (!ofRoute.has(field) && field !== 'apiKeyEnv') continue
     const value = cleaned[field]

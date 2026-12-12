@@ -7,7 +7,7 @@ import {
 } from '../compat.ts'
 import { tr } from '../i18n.ts'
 import type { CompatProfile } from '../types.ts'
-import { isObject } from '../utils.ts'
+import { equal, isObject } from '../utils.ts'
 import { Field } from './field.ts'
 import { Select, TextInput } from './inputs.ts'
 
@@ -47,6 +47,10 @@ function parseJsonObject(text: string): ParseResult {
  * that shape here. It is a module of its own because it is the only control that
  * holds text that may be invalid mid-typing.
  */
+function formatJsonObject(value: unknown): string {
+  return value === undefined ? '' : JSON.stringify(value, null, 2)
+}
+
 function JsonObjectField({
   field,
   value,
@@ -59,9 +63,17 @@ function JsonObjectField({
   onChange: (value: unknown) => void
 }) {
   const label = tr(`controls.compat.${field.key}`)
-  const [text, setText] = React.useState(() =>
-    value === undefined ? '' : JSON.stringify(value, null, 2),
-  )
+  const [text, setText] = React.useState(() => formatJsonObject(value))
+  React.useEffect(() => {
+    setText((current) => {
+      if (current.trim().length === 0)
+        return value === undefined ? current : formatJsonObject(value)
+      const currentParsed = parseJsonObject(current)
+      return currentParsed.ok && equal(currentParsed.value, value)
+        ? current
+        : formatJsonObject(value)
+    })
+  }, [value])
   const parsed = parseJsonObject(text)
   const blank = text.trim().length === 0
   return e(
@@ -161,6 +173,7 @@ export function CompatEditor(props: CompatEditorProps) {
               ? (read(field.key) as string)
               : undefined,
           choices: [...(field.choices ?? [])],
+          choiceKeyPrefix: `controls.${field.key}`,
           disabled: props.disabled,
           unsetKey: 'controls.select.auto',
           onChange: (value) => set(field.key, value),

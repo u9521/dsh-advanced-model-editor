@@ -48,15 +48,7 @@ export function CredentialField({
     let active = true
     api.credentials.describe([keyRef]).then(
       (response) => {
-        if (active && response.result.ok)
-          setState(
-            (
-              response.result.value as Record<
-                string,
-                CredentialInfo | undefined
-              >
-            )?.[keyRef],
-          )
+        if (active && response.ok) setState(response.value[keyRef])
       },
       () => undefined,
     )

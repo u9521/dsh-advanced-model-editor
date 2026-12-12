@@ -51,25 +51,25 @@ function apiOf({ credentialOk = true } = {}) {
     calls,
     llm: {
       async providers() {
-        return { result: { ok: true, value: { providers: [] } } }
+        return { ok: true, value: { providers: [] } }
       },
       async discoverModels() {
-        return { result: { ok: true, value: [] } }
+        return { ok: true, value: { models: [] } }
       },
     },
     credentials: {
       async describe() {
-        return { result: { ok: true, value: {} } }
+        return { ok: true, value: {} }
       },
       async set(input) {
         calls.push(['set', input])
         return credentialOk
-          ? { result: { ok: true, value: undefined } }
-          : { result: { ok: false, error: { message: 'key refused' } } }
+          ? { ok: true, value: undefined }
+          : { ok: false, error: { message: 'key refused' } }
       },
       async unset(input) {
         calls.push(['unset', input])
-        return { result: { ok: true, value: undefined } }
+        return { ok: true, value: undefined }
       },
     },
   }
@@ -226,6 +226,27 @@ test('a refused credential is reported without losing the profile write', async 
   assert.equal(form.batches.length, 1)
 })
 
+test('commit writes only the credential when ops is empty', async () => {
+  const form = formOf(true)
+  const api = apiOf()
+  let reloaded = 0
+  const outcome = await commit({
+    form,
+    ops: [],
+    api,
+    credential: { ref: 'CPA_API_KEY', value: 'sk-test' },
+    reload: async () => {
+      reloaded += 1
+    },
+  })
+  assert.equal(outcome.kind, 'written')
+  assert.equal(form.batches.length, 0)
+  assert.deepEqual(api.calls, [
+    ['set', { ref: 'CPA_API_KEY', value: 'sk-test' }],
+  ])
+  assert.equal(reloaded, 1)
+})
+
 test('removeProfile clears the credential before the profile', async () => {
   const form = formOf(true)
   const api = apiOf()
@@ -247,7 +268,8 @@ test('removeProfile leaves the profile alone when the credential clear fails', a
   const form = formOf(true)
   const api = apiOf()
   api.credentials.unset = async () => ({
-    result: { ok: false, error: { message: 'key store down' } },
+    ok: false,
+    error: { message: 'key store down' },
   })
   const outcome = await removeProfile({
     form,
@@ -272,14 +294,14 @@ test('the compat table offers exactly the keys each protocol lists', () => {
     ),
     [],
   )
-  assert.equal(compatFields('openai-completions').length, 19)
-  assert.equal(compatFields('openai-responses').length, 4)
-  assert.equal(compatFields('anthropic-messages').length, 7)
-  // pi-ai declares no compat type for Gemini, so the empty list is the fact,
-  // not an omission — and it must be spelled out, because a missing key falls
-  // back to the completions set.
-  assert.equal(compatFields('google-generative-ai').length, 0)
-  assert.equal(COMPAT_FIELDS.length, 26)
+  assert.equal(compatFields('openai-completions').length, 22)
+  assert.equal(compatFields('openai-responses').length, 5)
+  assert.equal(compatFields('anthropic-messages').length, 10)
+  assert.deepEqual(
+    compatFields('google-generative-ai').map((field) => field.key),
+    ['supportsStrictMode'],
+  )
+  assert.equal(COMPAT_FIELDS.length, 32)
   // Every protocol the page offers is classified; an unclassified one would
   // silently inherit the completions switches.
   for (const api of PROTOCOLS) {
@@ -295,11 +317,21 @@ test('only an unknown protocol falls back to the default set', () => {
     compatFields('no-such-api').map((field) => field.key),
     compatFields('openai-completions').map((field) => field.key),
   )
-  // A protocol with an empty list must not be mistaken for an unknown one.
-  assert.deepEqual(compatFields('google-generative-ai'), [])
+  // A classified protocol uses only its own gate, not the completions fallback.
+  assert.deepEqual(
+    compatFields('google-generative-ai').map((field) => field.key),
+    ['supportsStrictMode'],
+  )
   assert.deepEqual(
     filterCompatForProtocol({ supportsStore: true }, 'google-generative-ai'),
     undefined,
+  )
+  assert.deepEqual(
+    filterCompatForProtocol(
+      { supportsStore: true, supportsStrictMode: true },
+      'google-generative-ai',
+    ),
+    { supportsStrictMode: true },
   )
 })
 

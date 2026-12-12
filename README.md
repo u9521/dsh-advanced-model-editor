@@ -29,9 +29,9 @@ would be skipped or refused.
 
 ## Requirements
 
-- **DSH** `>= 0.2.2-rc.2` — only the current release is supported. There is no
+- **DSH** `^0.3.0-rc.1` — only the current release is supported. There is no
   backward-compatibility layer for older DSH versions.
-- **Node.js** `>=24.9.0`, the version DSH itself now requires.
+- **Node.js** `^24.22.3 || >=26.13.1`, the version DSH itself now requires.
 
 ---
 
@@ -68,7 +68,7 @@ Then **restart web** and **hard-refresh** your browser.
 - **pnpm installed** — `npx get-pnpm` (see https://pnpm.io/installation; alternatives:
   `corepack enable` or `npm install -g pnpm`). Required both for building and because
   `dsh plugin --profile web add` forwards to pnpm internally.
-- **Node.js** `>=24.9.0`.
+- **Node.js** `^24.22.3 || >=26.13.1`.
 
 ### 1. Clone
 

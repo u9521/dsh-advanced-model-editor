@@ -1,65 +1,36 @@
+import type {
+  SettingsNamespaceView,
+  SettingsPathOpView,
+} from '@deepseek-ai/dsh-api-remotes/client'
+import type {
+  ConfigForm as OfficialConfigForm,
+  ConfigForms,
+  SchemaNode,
+  SettingsDescribeFace,
+  SettingsSchemaService,
+} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { tr } from './i18n.ts'
-import type { SettingsNamespaceView, SettingsPathOp } from './types.ts'
+import type {
+  SettingsNamespaceView as LocalSettingsNamespaceView,
+  SettingsPathOp,
+} from './types.ts'
 
-/**
- * The settings faces this page consumes from DSH's shared settings services
- * (`ctx.configForms` / `ctx.settingsSchema`). Those services are the only
- * describe reader and the only revision queue, so the page never sends
- * `expectedRevision` and never keeps a revision of its own.
- */
-export interface SettingsDescribeSnapshot {
-  /** `ready` persists across later failed refreshes; the held view keeps serving. */
-  status: 'idle' | 'loading' | 'ready'
-  /** The last good describe answer; undefined until the first success. */
-  view:
-    | {
-        namespaces: readonly SettingsNamespaceView[]
-        writable: boolean
-        hasDocument: boolean
-      }
-    | undefined
-  /** The latest refresh failure message, cleared by the next success. */
-  error: string | null
-}
-
-/** The describe face `ctx.configForms.describe()` returns. */
-export interface SettingsDescribeFace {
-  getSnapshot(): SettingsDescribeSnapshot
-  subscribe(listener: () => void): () => void
-  ensure(): Promise<void>
+export type {
+  ConfigForms,
+  SchemaNode,
+  SettingsDescribeFace,
+  SettingsNamespaceView,
+  SettingsPathOpView,
+  SettingsSchemaService,
 }
 
 /** One namespace's ordered write queue (`ctx.configForms.get(ns)`). */
-export interface ConfigForm {
-  mutate(ops: readonly SettingsPathOp[]): Promise<boolean>
-}
-
-/** The subset of a live schemastery node this page reads. */
-export interface SchemaNode {
-  type: string
-  dict?: Record<string, SchemaNode>
-  inner?: SchemaNode
-  sKey?: SchemaNode
-  list?: SchemaNode[]
-  value?: unknown
-  /** Schemastery node metadata; `default` survives `toJSON()`/rehydration. */
-  meta?: { default?: unknown }
-}
+export type ConfigForm<T = unknown> = OfficialConfigForm<T>
 
 /** The settings services this page needs from the client context. */
 export interface SettingsServices {
-  configForms: {
-    describe(): SettingsDescribeFace
-    get(namespace: string): ConfigForm
-    whileServed(
-      namespaces: readonly string[],
-      register: (served: ReadonlySet<string>) => () => void,
-    ): () => void
-  }
-  settingsSchema: {
-    rehydrate(serialized: unknown): unknown
-    nodeAtPath(root: unknown, path: readonly string[]): SchemaNode | undefined
-  }
+  configForms: ConfigForms
+  settingsSchema: SettingsSchemaService
 }
 
 /**
@@ -96,10 +67,10 @@ export function ensureDescribe(describe: SettingsDescribeFace): void {
  */
 export async function writeOps(
   form: ConfigForm,
-  ops: readonly SettingsPathOp[],
+  ops: readonly (SettingsPathOp | SettingsPathOpView)[],
 ): Promise<boolean> {
   if (ops.length === 0) return true
-  return await form.mutate(ops)
+  return await form.mutate(ops as readonly SettingsPathOpView[])
 }
 
 /**
@@ -120,7 +91,7 @@ export function conflictMessage(): string {
  */
 export function objectFields(
   schema: SettingsServices['settingsSchema'],
-  view: SettingsNamespaceView | undefined,
+  view: LocalSettingsNamespaceView | undefined,
   path: readonly string[],
 ): string[] {
   if (view === undefined) return []
@@ -139,7 +110,7 @@ export function objectFields(
  */
 export function unionValues(
   schema: SettingsServices['settingsSchema'],
-  view: SettingsNamespaceView | undefined,
+  view: LocalSettingsNamespaceView | undefined,
   path: readonly string[],
 ): string[] {
   if (view === undefined) return []
@@ -166,7 +137,7 @@ export function unionValues(
  */
 export function schemaDefault(
   schema: SettingsServices['settingsSchema'],
-  view: SettingsNamespaceView | undefined,
+  view: LocalSettingsNamespaceView | undefined,
   path: readonly string[],
 ): unknown {
   if (view === undefined) return undefined
@@ -184,7 +155,7 @@ export function schemaDefault(
  */
 export function dictKeys(
   schema: SettingsServices['settingsSchema'],
-  view: SettingsNamespaceView | undefined,
+  view: LocalSettingsNamespaceView | undefined,
   path: readonly string[],
 ): string[] {
   if (view === undefined) return []

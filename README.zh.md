@@ -22,8 +22,8 @@ LLM 提供方配置——覆盖自定义提供方命名空间（`llm-pi-ai`）�
 
 ## 环境要求
 
-- **DSH** `>= 0.2.2-rc.2` —— 仅支持当前版本，不提供旧版 DSH 的向后兼容层。
-- **Node.js** `>=24.9.0`，与 DSH 自身的下限一致。
+- **DSH** `^0.3.0-rc.1` —— 仅支持当前版本，不提供旧版 DSH 的向后兼容层。
+- **Node.js** `^24.22.3 || >=26.13.1`，与 DSH 自身的下限一致。
 
 ---
 
@@ -60,7 +60,7 @@ dsh plugin --profile web add github:u9521/dsh-advanced-model-editor#dist
 - **务必安装 pnpm**——`npx get-pnpm`（参见 <https://pnpm.io/installation>；也可用
   `corepack enable` 或 `npm install -g pnpm`）。构建与 `dsh plugin --profile web add`
   都需要 pnpm（后者内部会转发给 pnpm 执行）。
-- **Node.js** `>=24.9.0`。
+- **Node.js** `^24.22.3 || >=26.13.1`。
 
 ### 1. 克隆
 

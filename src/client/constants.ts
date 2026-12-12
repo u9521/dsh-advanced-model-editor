@@ -2,6 +2,7 @@ import type {
   BudgetLevel,
   CacheRetention,
   Modality,
+  PromptCacheKeyMode,
   Protocol,
   ThinkingLevel,
   ToolUpdate,
@@ -34,7 +35,9 @@ export const PROFILE_FIELDS: string[] = [
   'maxRequestImageBytes',
   'maxRequestImages',
   'imageOffloadCountQuantum',
+  'requestImageBudgetCount',
   'requestImagePixelBudget',
+  'requestImageMaxDimension',
   'requestImageMaxBytes',
   'retryPolicy',
 ]
@@ -56,6 +59,9 @@ export const OFFICIAL_FIELDS: string[] = [
   'imageOffloadByteQuantum',
   'inlineImageOffloadByteQuantum',
   'imageOffloadCountQuantum',
+  'fileUploadConcurrency',
+  'fileUploadMaxRetries',
+  'fileUploadRetryDelayMs',
   'filesApiTimeoutMs',
   'fileExpiresAfterSeconds',
   'fileRefreshMarginSeconds',
@@ -104,6 +110,12 @@ export const THINKING_TOKEN_BUDGET_FIELDS: string[] = [
 
 export const CACHE_CONTROL_FORMATS: string[] = ['anthropic']
 
+export const PROMPT_CACHE_KEY_MODES: PromptCacheKeyMode[] = [
+  'auto',
+  'enabled',
+  'disabled',
+]
+
 // The compat field set lives in ./compat.ts, which also carries each field's
 // control kind. Keeping a second allow-list here is what let the editor fall
 // two fields behind the adapter it was supposed to offer.
@@ -120,8 +132,8 @@ export const PROTOCOLS: Protocol[] = [
 /**
  * The one protocol whose reasoning levels come from a fixed vocabulary: pi-ai's
  * Gemini implementation maps a level through `thinkingLevelMap` and then throws
- * unless the result is `minimal`, `low`, `medium`, or `high`. A route on it
- * offers only these, and its form of "off" is a disabled thinking
+ * unless the result is `minimal`, `low`, `medium`, `high`, or `xhigh`. A
+ * route on it offers only these, and its form of "off" is a disabled thinking
  * configuration rather than a level name.
  */
 export const GEMINI_PROTOCOL: Protocol = 'google-generative-ai'
@@ -132,6 +144,7 @@ export const GEMINI_REASONING_LEVELS: ThinkingLevel[] = [
   'low',
   'medium',
   'high',
+  'xhigh',
 ]
 
 export const TRANSPORTS: Transport[] = [
@@ -163,3 +176,4 @@ export const DEFAULT_RETRYABLE_CODES: string[] = [
 ]
 
 export const MAX_TIMER_DELAY_MS: number = 2147483647
+export const MAX_IMAGE_BYTES: number = 32 * 1024 * 1024

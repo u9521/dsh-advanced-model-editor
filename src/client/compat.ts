@@ -1,6 +1,7 @@
 import {
   CACHE_CONTROL_FORMATS,
   MAX_TOKENS_FIELDS,
+  PROMPT_CACHE_KEY_MODES,
   THINKING_FORMATS,
   THINKING_TOKEN_BUDGET_FIELDS,
 } from './constants.ts'
@@ -42,6 +43,8 @@ export const COMPAT_FIELDS: readonly CompatField[] = [
   { key: 'maxTokensField', kind: 'enum', choices: MAX_TOKENS_FIELDS },
   { key: 'requiresToolResultName', kind: 'boolean' },
   { key: 'requiresAssistantAfterToolResult', kind: 'boolean' },
+  { key: 'requiresNonNullAssistantContent', kind: 'boolean' },
+  { key: 'requiresToolsWithToolHistory', kind: 'boolean' },
   { key: 'requiresThinkingAsText', kind: 'boolean' },
   { key: 'requiresReasoningContentOnAssistantMessages', kind: 'boolean' },
   { key: 'thinkingFormat', kind: 'enum', choices: THINKING_FORMATS },
@@ -61,6 +64,11 @@ export const COMPAT_FIELDS: readonly CompatField[] = [
     kind: 'enum',
     choices: CACHE_CONTROL_FORMATS,
   },
+  {
+    key: 'promptCacheKeyMode',
+    kind: 'enum',
+    choices: PROMPT_CACHE_KEY_MODES,
+  },
   { key: 'supportsLongCacheRetention', kind: 'boolean' },
   { key: 'supportsEagerToolInputStreaming', kind: 'boolean' },
   { key: 'supportsCacheControlOnTools', kind: 'boolean' },
@@ -68,6 +76,9 @@ export const COMPAT_FIELDS: readonly CompatField[] = [
   { key: 'forceAdaptiveThinking', kind: 'boolean' },
   { key: 'allowEmptySignature', kind: 'boolean' },
   { key: 'supportsStrictTools', kind: 'boolean' },
+  { key: 'supportsMessageThreads', kind: 'boolean' },
+  { key: 'supportsMidConvoSystemMessages', kind: 'boolean' },
+  { key: 'supportsMidConvoToolChanges', kind: 'boolean' },
 ]
 
 /** Compat keys each wire protocol accepts, in declaration order. */
@@ -82,6 +93,8 @@ export const COMPAT_PROTOCOL_FIELDS: Record<string, readonly string[]> = {
     'maxTokensField',
     'requiresToolResultName',
     'requiresAssistantAfterToolResult',
+    'requiresNonNullAssistantContent',
+    'requiresToolsWithToolHistory',
     'requiresThinkingAsText',
     'requiresReasoningContentOnAssistantMessages',
     'chatTemplateKwargs',
@@ -91,12 +104,14 @@ export const COMPAT_PROTOCOL_FIELDS: Record<string, readonly string[]> = {
     'vllmPriority',
     'supportsStrictMode',
     'cacheControlFormat',
+    'promptCacheKeyMode',
     'supportsLongCacheRetention',
   ],
   'openai-responses': [
     'supportsDeveloperRole',
     'supportsMaxOutputTokens',
     'supportsStrictMode',
+    'promptCacheKeyMode',
     'supportsLongCacheRetention',
   ],
   'anthropic-messages': [
@@ -106,14 +121,13 @@ export const COMPAT_PROTOCOL_FIELDS: Record<string, readonly string[]> = {
     'supportsCacheControlOnTools',
     'allowEmptySignature',
     'supportsStrictTools',
+    'supportsMessageThreads',
+    'supportsMidConvoSystemMessages',
+    'supportsMidConvoToolChanges',
     'supportsLongCacheRetention',
   ],
-  // pi-ai gives Gemini no compat type at all, so the adapter's gate is
-  // undefined for it: a route-level switch skips past every model on the route
-  // and a model-level one is refused outright. An empty list is that fact, and
-  // it has to be listed rather than omitted — an absent key falls back to the
-  // completions set below.
-  'google-generative-ai': [],
+  // GOOGLE_COMPAT_GATE in llm-pi-ai offers only supportsStrictMode.
+  'google-generative-ai': ['supportsStrictMode'],
 }
 
 /** The protocol used when a route names none, matching the adapter's default. */

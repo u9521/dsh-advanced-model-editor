@@ -41,8 +41,8 @@ place each:
 
 - The protocol select, the compat card, the effort card and the validator now
   all read one table each, so the next protocol is additive in one place.
-- Gemini routes show no compatibility card at all. That is correct rather than
-  unfinished: `Model<'google-generative-ai'>['compat']` is `never` upstream.
+- Gemini routes show only the compatibility fields offered by
+  `GOOGLE_COMPAT_GATE` (as of DSH 0.3.0-rc.1, `supportsStrictMode`).
 - A Gemini route's endpoint placeholder is its own (`…/v1beta`), because that
   base URL carries the API version and the OpenAI-compatible example does not.
 - The page still cannot require an API key on a Gemini route. Whether one is
@@ -50,3 +50,14 @@ place each:
   profile fact — the route may inherit `apiKeyEnv` from the composition base —
   so the requirement stays where pi-ai enforces it, at request time, and the
   page shows the credential posture it always showed.
+
+## Update (2026-12-13, DSH 0.3.0-rc.1)
+
+- `dsh-llm-pi-ai` 0.3.0-rc.1 added `GOOGLE_COMPAT_GATE` offering
+  `supportsStrictMode` for `google-generative-ai`, so
+  `COMPAT_PROTOCOL_FIELDS['google-generative-ai']` now lists
+  `['supportsStrictMode']` and Gemini routes render the compatibility card
+  with that switch.
+- Upstream `resolveGoogleThinkingLevel` now accepts `xhigh` alongside
+  `minimal`, `low`, `medium`, and `high`, so `GEMINI_REASONING_LEVELS` now
+  includes `['minimal', 'low', 'medium', 'high', 'xhigh']`.

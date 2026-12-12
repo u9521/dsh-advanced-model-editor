@@ -1,18 +1,16 @@
 import * as React from 'react'
+import { CACHE_RETENTIONS, SETTINGS_NS, TRANSPORTS } from '../constants.ts'
 import {
-  CACHE_RETENTIONS,
-  SETTINGS_NS,
-  THINKING_LEVELS,
-  TRANSPORTS,
-} from '../constants.ts'
-import { profileFieldChoices } from '../choices.ts'
+  profileFieldChoices,
+  protocolChoices,
+  reasoningLevelChoices,
+} from '../choices.ts'
 import {
   CapacityInput,
   CompatEditor,
   Field,
   KeyValueList,
   Modalities,
-  ProtocolSelect,
   RetryPolicy,
   Select,
   TextInput,
@@ -127,11 +125,13 @@ export function ProviderEditor({
     explicit,
     keyValue,
     keyRef,
-    chosen: profileFieldChoices(),
+    chosen: profileFieldChoices(namespace),
+    namespace,
   })
+  const dirty = plan.ops.length > 0 || plan.credential !== undefined
 
   const save = async () => {
-    const errors = validateProfile(plan.profile)
+    const errors = validateProfile(plan.profile, namespace)
     if (errors.length) {
       setFailure(errors[0])
       return
@@ -221,8 +221,13 @@ export function ProviderEditor({
             labelKey: 'field.api',
             readOnly,
           },
-          e(ProtocolSelect, {
+          e(Select, {
             value: draft.api || 'openai-completions',
+            choices: [...protocolChoices(namespace)],
+            choiceKeyPrefix: 'controls.protocol',
+            allowUnset: false,
+            unsetKey: 'controls.select.unset',
+            ariaLabelKey: 'controls.protocol.label',
             disabled: readOnly,
             onChange: (value) => setField('api', value),
           }),
@@ -331,6 +336,26 @@ export function ProviderEditor({
             onChange: (value) => setField('imageOffloadCountQuantum', value),
           }),
         ),
+        field(
+          'requestImageBudgetCount',
+          e(CapacityInput, {
+            value: draft.requestImageBudgetCount,
+            disabled: !explicit.requestImageBudgetCount || readOnly,
+            placeholderKey: 'placeholder.requestImageBudgetCount',
+            ariaLabelKey: 'field.requestImageBudgetCount',
+            onChange: (value) => setField('requestImageBudgetCount', value),
+          }),
+        ),
+        field(
+          'requestImageMaxDimension',
+          e(CapacityInput, {
+            value: draft.requestImageMaxDimension,
+            disabled: !explicit.requestImageMaxDimension || readOnly,
+            placeholderKey: 'placeholder.requestImageMaxDimension',
+            ariaLabelKey: 'field.requestImageMaxDimension',
+            onChange: (value) => setField('requestImageMaxDimension', value),
+          }),
+        ),
       ),
     ),
     e(
@@ -344,7 +369,10 @@ export function ProviderEditor({
           'reasoning',
           e(Select, {
             value: draft.reasoning,
-            choices: translatedChoices(THINKING_LEVELS, 'option.thinking'),
+            choices: translatedChoices(
+              reasoningLevelChoices(namespace),
+              'option.thinking',
+            ),
             disabled: !explicit.reasoning || readOnly,
             onChange: (value) => setField('reasoning', value),
           }),
@@ -625,10 +653,11 @@ export function ProviderEditor({
               {
                 type: 'button',
                 className: 'dsh-ma-button',
-                disabled: readOnly || !plan.ops.length,
+                disabled: readOnly || !dirty,
                 onClick: () => {
                   setDraft(clone(baseline.profile))
                   setExplicit({ ...baseline.explicit })
+                  setKeyDraft('')
                   setFailure('')
                 },
               },
@@ -639,7 +668,7 @@ export function ProviderEditor({
               {
                 type: 'button',
                 className: 'dsh-ma-button dsh-ma-primary',
-                disabled: readOnly || !plan.ops.length,
+                disabled: readOnly || !dirty,
                 onClick: save,
               },
               tr(busy ? 'action.saving' : 'action.apply'),

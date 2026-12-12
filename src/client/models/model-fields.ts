@@ -202,7 +202,7 @@ export const OFFICIAL_MODEL_FIELDS: readonly ModelField[] = [
     selected.length === 0 ? ['text'] : selected,
   ),
   capacity('imagePixelBudget', 'placeholder.imagePixelBudget'),
-  capacity('imageMaxBytes', 'placeholder.imageMaxBytes'),
+  capacity('imageTargetBytes', 'placeholder.imageTargetBytes'),
 ]
 
 /**
@@ -233,7 +233,7 @@ export function ModelFields({
       const selected = Array.isArray(value) ? (value as string[]) : []
       if (!selected.includes('image')) {
         delete next.imagePixelBudget
-        delete next.imageMaxBytes
+        delete next.imageTargetBytes
       }
     }
     onChange(next as ModelProfile)

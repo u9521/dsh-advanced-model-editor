@@ -1,17 +1,48 @@
 import * as React from 'react'
+import type { Context } from '@deepseek-ai/cordis'
+import type { SlotCore, SlotMap } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {
+  SettingsSectionIconOwnerProps,
+  SettingsSectionOwnerProps,
+} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-api-remotes/types'
 import { createModelApi } from './api.ts'
 import { adoptSchemaChoices } from './choices.ts'
-import { LOCALE_NS, OFFICIAL_NS, SETTINGS_NS } from './constants.ts'
+import { OFFICIAL_NS, SETTINGS_NS } from './constants.ts'
 import { MARK_PATH, MARK_STROKE } from './icon.ts'
 import { en, flattenDictionary, zh } from './locales/index.ts'
 import * as page from './page.ts'
 import type { SettingsServices } from './settings.ts'
 import { namespaceView } from './settings.ts'
-import { CSS } from './styles.ts'
 import { setTranslator, tr } from './i18n.ts'
 
+type SlotInjectionEffect = (() => void) | Iterable<() => void, void, void>
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface LocaleNamespaceMap {
+    '@local/dsh-advanced-model-editor': string
+  }
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    slots: {
+      register: SlotCore['register']
+      inject(
+        key: keyof SlotMap & string,
+        callback: () => SlotInjectionEffect,
+      ): () => void
+    }
+  }
+  interface Events {
+    'connection/reset'(): void
+  }
+}
+
 const e = React.createElement
-const NS = LOCALE_NS
+const NS = '@local/dsh-advanced-model-editor'
 
 export const inject = [
   'slots',
@@ -22,7 +53,7 @@ export const inject = [
   'configForms',
   'settingsSchema',
 ]
-export function apply(ctx: any) {
+export function apply(ctx: Context): void {
   ctx.effect(
     () =>
       ctx.locale.register(NS, {
@@ -37,13 +68,6 @@ export function apply(ctx: any) {
     () => ctx.locale.subscribe(bindTranslator),
     'model-advanced: locale updates',
   )
-  ctx.effect(() => {
-    const style = document.createElement('style')
-    style.dataset.plugin = '@local/dsh-advanced-model-editor'
-    style.textContent = CSS
-    document.head.appendChild(style)
-    return () => style.remove()
-  }, 'model-advanced: styles')
   // The shell renders one nav glyph per section and keeps its own default for
   // ids it has no glyph for; `settings.section.icon` replaces that glyph for the
   // matching section id without this plugin reaching into the shell's DOM.
@@ -58,7 +82,7 @@ export function apply(ctx: any) {
             id: 'model-advanced',
             order: 11,
           },
-          function NavMark({ size }: { size: number }) {
+          function NavMark({ size }: SettingsSectionIconOwnerProps) {
             return e(
               'svg',
               {
@@ -134,7 +158,7 @@ export function apply(ctx: any) {
               order: 11,
               label: () => tr('nav'),
             },
-            function Page() {
+            function Page(_props: SettingsSectionOwnerProps) {
               return e(page.LocalePage, {
                 locale: ctx.locale,
                 api,

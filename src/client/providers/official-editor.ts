@@ -5,6 +5,7 @@ import {
   OFFICIAL_REASONING,
   OFFICIAL_THINKING,
 } from '../constants.ts'
+import { officialFieldChoices } from '../choices.ts'
 import { commit, outcomeMessage } from '../commit.ts'
 import { listingFollow, restoreDefaultOps } from '../listing.ts'
 import { planReplace } from '../plan.ts'
@@ -71,10 +72,14 @@ export function OfficialProviderEditor({
   // The official route has no override checkboxes: every field is the user's,
   // so presence in the draft is what decides. `planReplace` diffs the same way
   // the pi-ai editor's plan does, from one module rather than a second copy.
-  const ops = planReplace([], baseline, draft)
+  const allowedFields = new Set(officialFieldChoices(namespace))
+  const ops = planReplace([], baseline, draft).filter((op) =>
+    allowedFields.has(op.path[op.path.length - 1] ?? ''),
+  )
   const keyValue = keyDraft.trim()
-  if (keyValue && !draft.apiKeyEnv)
+  if (keyValue && !draft.apiKeyEnv && allowedFields.has('apiKeyEnv'))
     ops.push({ op: 'set', path: ['apiKeyEnv'], value: keyRef })
+  const dirty = ops.length > 0 || keyValue.length > 0
   const save = async () => {
     const errors = validateOfficialProfile({
       ...draft,
@@ -427,6 +432,49 @@ export function OfficialProviderEditor({
                   onChange: (value) => setField('fileQuotaCleanupBatch', value),
                 }),
               ),
+              e(
+                Field,
+                { labelKey: 'field.fileUploadConcurrency' },
+                e(TextInput, {
+                  type: 'number',
+                  min: 1,
+                  max: 3,
+                  step: 1,
+                  value: draft.fileUploadConcurrency,
+                  disabled: readOnly,
+                  placeholderKey: 'placeholder.fileUploadConcurrency',
+                  onChange: (value) => setField('fileUploadConcurrency', value),
+                }),
+              ),
+              e(
+                Field,
+                { labelKey: 'field.fileUploadMaxRetries' },
+                e(TextInput, {
+                  type: 'number',
+                  min: 0,
+                  max: 2,
+                  step: 1,
+                  value: draft.fileUploadMaxRetries,
+                  disabled: readOnly,
+                  placeholderKey: 'placeholder.fileUploadMaxRetries',
+                  onChange: (value) => setField('fileUploadMaxRetries', value),
+                }),
+              ),
+              e(
+                Field,
+                { labelKey: 'field.fileUploadRetryDelayMs' },
+                e(TextInput, {
+                  type: 'number',
+                  min: 1,
+                  max: MAX_TIMER_DELAY_MS,
+                  step: 1,
+                  value: draft.fileUploadRetryDelayMs,
+                  disabled: readOnly,
+                  placeholderKey: 'placeholder.fileUploadRetryDelayMs',
+                  onChange: (value) =>
+                    setField('fileUploadRetryDelayMs', value),
+                }),
+              ),
             ),
           ),
           e(
@@ -506,9 +554,10 @@ export function OfficialProviderEditor({
               {
                 type: 'button',
                 className: 'dsh-ma-button',
-                disabled: readOnly || !ops.length,
+                disabled: readOnly || !dirty,
                 onClick: () => {
                   setDraft(clone(baseline))
+                  setKeyDraft('')
                   setFailure('')
                 },
               },
@@ -519,7 +568,7 @@ export function OfficialProviderEditor({
               {
                 type: 'button',
                 className: 'dsh-ma-button dsh-ma-primary',
-                disabled: readOnly || !ops.length,
+                disabled: readOnly || !dirty,
                 onClick: save,
               },
               tr(busy ? 'action.saving' : 'action.apply'),

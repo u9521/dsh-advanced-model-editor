@@ -46,8 +46,13 @@ function createMockCtx(overrides = {}) {
         describe: async (_refs) => ({
           ok: true,
           value: {
-            DEEPSEEK_API_KEY: { configured: true },
-            OPENAI_API_KEY: { configured: false },
+            DEEPSEEK_API_KEY: {
+              configured: true,
+              source: 'store',
+              writable: true,
+              masked: 'sk-****1234',
+            },
+            OPENAI_API_KEY: { configured: false, writable: true },
           },
         }),
         set: async (_ref, _value) => ({ ok: true, value: undefined }),
@@ -62,10 +67,10 @@ test('llm.providers joins declared configurable providers with registered routes
   const ctx = createMockCtx()
   const api = createModelApi(ctx)
 
-  const envelope = await api.llm.providers()
-  assert.equal(envelope.result.ok, true)
+  const result = await api.llm.providers()
+  assert.equal(result.ok, true)
 
-  const providers = envelope.result.value.providers
+  const providers = result.value.providers
   assert.equal(providers.length, 4)
 
   // First: declared deepseek (active = true because it is in listProviders)
@@ -110,9 +115,9 @@ test('llm.providers propagates errors from remote methods', async () => {
     },
   })
   const api = createModelApi(ctx)
-  const envelope = await api.llm.providers()
-  assert.equal(envelope.result.ok, false)
-  assert.equal(envelope.result.error.message, 'Network offline')
+  const result = await api.llm.providers()
+  assert.equal(result.ok, false)
+  assert.equal(result.error.message, 'Network offline')
 })
 
 test('llm.discoverModels extracts settingsNs and forwards discovery request', async () => {
@@ -133,7 +138,7 @@ test('llm.discoverModels extracts settingsNs and forwards discovery request', as
     },
   })
   const api = createModelApi(ctx)
-  const envelope = await api.llm.discoverModels({
+  const result = await api.llm.discoverModels({
     settingsNs: 'llm-custom-ns',
     provider: 'qwen',
     baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -148,8 +153,8 @@ test('llm.discoverModels extracts settingsNs and forwards discovery request', as
     api: 'openai-completions',
     apiKey: 'sk-test-key',
   })
-  assert.equal(envelope.result.ok, true)
-  assert.deepEqual(envelope.result.value, {
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.value, {
     models: [{ id: 'qwen-turbo', name: 'Qwen Turbo' }],
   })
 })
@@ -186,7 +191,7 @@ test('llm.providers forwards the provider directory facts', async () => {
     },
   })
   const api = createModelApi(ctx)
-  const providers = (await api.llm.providers()).result.value.providers
+  const providers = (await api.llm.providers()).value.providers
   assert.deepEqual(providers[0], {
     provider: 'anthropic',
     displayName: 'Anthropic',
@@ -209,7 +214,17 @@ test('credentials describe, set, and unset forward parameters and return expecte
       credentials: {
         describe: async (refs) => {
           describedRefs = refs
-          return { ok: true, value: { MY_KEY: { configured: true } } }
+          return {
+            ok: true,
+            value: {
+              MY_KEY: {
+                configured: true,
+                source: 'store',
+                writable: true,
+                masked: 'sk-****9999',
+              },
+            },
+          }
         },
         set: async (ref, value) => {
           setRef = ref
@@ -226,22 +241,27 @@ test('credentials describe, set, and unset forward parameters and return expecte
   const api = createModelApi(ctx)
 
   // describe with ['MY_KEY']
-  const describeEnv = await api.credentials.describe(['MY_KEY'])
+  const describeResult = await api.credentials.describe(['MY_KEY'])
   assert.deepEqual(describedRefs, ['MY_KEY'])
-  assert.equal(describeEnv.result.ok, true)
-  assert.deepEqual(describeEnv.result.value.MY_KEY, { configured: true })
+  assert.equal(describeResult.ok, true)
+  assert.deepEqual(describeResult.value.MY_KEY, {
+    configured: true,
+    source: 'store',
+    writable: true,
+    masked: 'sk-****9999',
+  })
 
   // set with { ref, value }
-  const setEnv = await api.credentials.set({
+  const setResult = await api.credentials.set({
     ref: 'MY_KEY',
     value: 'secret123',
   })
-  assert.equal(setEnv.result.ok, true)
+  assert.equal(setResult.ok, true)
   assert.equal(setRef, 'MY_KEY')
   assert.equal(setValue, 'secret123')
 
   // unset with { ref }
-  const unsetEnv = await api.credentials.unset({ ref: 'MY_KEY' })
-  assert.equal(unsetEnv.result.ok, true)
+  const unsetResult = await api.credentials.unset({ ref: 'MY_KEY' })
+  assert.equal(unsetResult.ok, true)
   assert.equal(unsetRef, 'MY_KEY')
 })

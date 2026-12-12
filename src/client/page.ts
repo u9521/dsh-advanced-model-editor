@@ -1,5 +1,5 @@
 import * as React from 'react'
-import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { LOCALE_NS, OFFICIAL_NS, SETTINGS_NS } from './constants.ts'
 import {
   AddBuiltInProvider,
@@ -7,14 +7,17 @@ import {
   OfficialProviderEditor,
   ProviderEditor,
 } from './providers/index.ts'
-import type { SettingsDescribeFace, SettingsServices } from './settings.ts'
+import type {
+  SettingsDescribeFace,
+  SettingsNamespaceView,
+  SettingsServices,
+} from './settings.ts'
 import { ensureDescribe, namespaceView, schemaDefault } from './settings.ts'
 import { hasUserProfile } from './state.ts'
 import type {
   CredentialInfo,
   ModelApi,
   ProviderRow,
-  SettingsNamespaceView,
   Translator,
 } from './types.ts'
 import { setTranslator, tr } from './i18n.ts'
@@ -55,20 +58,6 @@ interface PageState {
   error: string
 }
 
-/** One configurable-provider directory row as the wire reports it. */
-interface DirectoryEntry {
-  provider: string
-  displayName: string
-  settingsNs: string
-  settingsPath: string[]
-  active?: boolean
-  declared?: boolean
-  defaultBaseURL?: string
-  baseURLEnv?: string[]
-  nativeAuth?: { env: string[]; oauth: boolean }
-  error?: string
-}
-
 /**
  * Redacted credential state for every reference a keyless route may use. A
  * route that names no `apiKeyEnv` authenticates through its own environment or
@@ -89,9 +78,7 @@ async function nativeCredentialChecks(
   ]
   if (refs.length === 0) return {}
   try {
-    return valueOf<Record<string, CredentialInfo>>(
-      await api.credentials.describe(refs),
-    )
+    return valueOf(await api.credentials.describe(refs))
   } catch {
     return undefined
   }
@@ -108,7 +95,7 @@ async function nativeCredentialChecks(
  * @param userAdded - whether the user layer carries this row's profile.
  * @returns the row the editor renders.
  */
-function toProviderRow(entry: DirectoryEntry, userAdded: boolean): ProviderRow {
+function toProviderRow(entry: ProviderRow, userAdded: boolean): ProviderRow {
   return {
     provider: entry.provider,
     displayName: entry.displayName,
@@ -153,7 +140,7 @@ export function AdvancedModelsPage({
   >(undefined)
   const load = async () => {
     const snapshot = describe.getSnapshot()
-    if (snapshot.view === undefined) {
+    if (snapshot.status !== 'ready' || snapshot.view === undefined) {
       setState((current) => ({
         ...current,
         status: snapshot.error === null ? 'loading' : 'error',
@@ -161,27 +148,36 @@ export function AdvancedModelsPage({
       }))
       return
     }
+    const namespace = namespaceView(describe, SETTINGS_NS)
+    const officialNamespace = namespaceView(describe, OFFICIAL_NS)
+    if (!namespace && !officialNamespace) {
+      setState({
+        status: 'ready',
+        writable: snapshot.view.writable === true,
+        rows: [],
+        catalogRows: [],
+        namespace: undefined,
+        officialNamespace: undefined,
+        error: '',
+      })
+      return
+    }
     setState((current) => ({ ...current, status: 'loading', error: '' }))
     try {
-      const providerResponse = await api.llm.providers({})
-      const providerList = valueOf<{ providers: DirectoryEntry[] }>(
-        providerResponse,
-      ).providers
-      const namespace = namespaceView(describe, SETTINGS_NS)
-      const officialNamespace = namespaceView(describe, OFFICIAL_NS)
-      if (!namespace || !officialNamespace) {
-        setState((current) => ({ ...current, status: 'loading', error: '' }))
-        return
-      }
-      const llmRows = providerList
-        .filter((entry) => entry.settingsNs === SETTINGS_NS)
-        .map((entry) =>
-          toProviderRow(entry, hasUserProfile(namespace, entry.settingsPath)),
+      let catalogRows: ProviderRow[] = []
+      if (namespace) {
+        const providerResponse = await api.llm.providers({})
+        const providerList = valueOf(providerResponse).providers
+        const llmRows = providerList
+          .filter((entry) => entry.settingsNs === SETTINGS_NS)
+          .map((entry) =>
+            toProviderRow(entry, hasUserProfile(namespace, entry.settingsPath)),
+          )
+        const checks = await nativeCredentialChecks(api, llmRows)
+        catalogRows = llmRows.map((row) =>
+          checks === undefined ? row : { ...row, credentialChecks: checks },
         )
-      const checks = await nativeCredentialChecks(api, llmRows)
-      const catalogRows = llmRows.map((row) =>
-        checks === undefined ? row : { ...row, credentialChecks: checks },
-      )
+      }
       setState({
         status: 'ready',
         writable: describe.getSnapshot().view?.writable === true,
@@ -215,6 +211,13 @@ export function AdvancedModelsPage({
     form: configForms.get(SETTINGS_NS),
     reload: load,
   })
+  const hasBuiltInSection =
+    state.officialNamespace !== undefined ||
+    (state.namespace !== undefined &&
+      state.rows.some((row) => row.declared !== true))
+  const hasCustomSection =
+    state.namespace !== undefined &&
+    state.rows.some((row) => row.declared === true)
   return e(
     'div',
     { className: 'dsh-ma-page' },
@@ -237,34 +240,38 @@ export function AdvancedModelsPage({
           },
           e(primitives.IconRefreshOutlineRegular, { size: 16 }),
         ),
-        e(
-          'button',
-          {
-            type: 'button',
-            className: 'dsh-ma-button',
-            disabled: !state.writable || state.status !== 'ready',
-            onClick: () =>
-              setCreateMode((value) =>
-                value === 'builtin' ? undefined : 'builtin',
-              ),
-          },
-          e(primitives.IconPlusOutlineRegular, { size: 14 }),
-          tr('addBuiltIn'),
-        ),
-        e(
-          'button',
-          {
-            type: 'button',
-            className: 'dsh-ma-button',
-            disabled: !state.writable || state.status !== 'ready',
-            onClick: () =>
-              setCreateMode((value) =>
-                value === 'custom' ? undefined : 'custom',
-              ),
-          },
-          e(primitives.IconPlusOutlineRegular, { size: 14 }),
-          tr('addCustom'),
-        ),
+        state.namespace
+          ? e(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-ma-button',
+                disabled: !state.writable || state.status !== 'ready',
+                onClick: () =>
+                  setCreateMode((value) =>
+                    value === 'builtin' ? undefined : 'builtin',
+                  ),
+              },
+              e(primitives.IconPlusOutlineRegular, { size: 14 }),
+              tr('addBuiltIn'),
+            )
+          : null,
+        state.namespace
+          ? e(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-ma-button',
+                disabled: !state.writable || state.status !== 'ready',
+                onClick: () =>
+                  setCreateMode((value) =>
+                    value === 'custom' ? undefined : 'custom',
+                  ),
+              },
+              e(primitives.IconPlusOutlineRegular, { size: 14 }),
+              tr('addCustom'),
+            )
+          : null,
       ),
     ),
     !state.writable && state.status === 'ready'
@@ -298,38 +305,57 @@ export function AdvancedModelsPage({
           close: () => setCreateMode(undefined),
         })
       : null,
-    e(
-      'div',
-      { className: 'dsh-ma-list' },
-      e('h3', { className: 'dsh-ma-section-title' }, tr('builtInProviders')),
-      state.officialNamespace
-        ? e(OfficialProviderEditor, {
-            namespace: state.officialNamespace!,
-            // The built-in catalog is the schema default, which is also the
-            // condition the adapter reads: while `models` equals it, the route
-            // follows the service's model listing.
-            builtInCatalog: schemaDefault(
-              settingsSchema,
-              state.officialNamespace,
-              ['models'],
-            ),
-            api,
-            form: configForms.get(OFFICIAL_NS),
-            writable: state.writable,
-            reload: load,
-          })
-        : null,
-      state.rows
-        .filter((row) => row.declared !== true)
-        .map((row) => e(ProviderEditor, editorProps(row))),
-      state.rows.some((row) => row.declared === true)
-        ? e('h3', { className: 'dsh-ma-section-title' }, tr('customProviders'))
-        : null,
-      state.rows
-        .filter((row) => row.declared === true)
-        .map((row) => e(ProviderEditor, editorProps(row))),
-    ),
-    state.status === 'ready' && state.rows.length === 0
+    hasBuiltInSection || hasCustomSection
+      ? e(
+          'div',
+          { className: 'dsh-ma-list' },
+          hasBuiltInSection
+            ? e(
+                'h3',
+                { className: 'dsh-ma-section-title' },
+                tr('builtInProviders'),
+              )
+            : null,
+          state.officialNamespace
+            ? e(OfficialProviderEditor, {
+                namespace: state.officialNamespace,
+                // The built-in catalog is the schema default, which is also the
+                // condition the adapter reads: while `models` equals it, the route
+                // follows the service's model listing.
+                builtInCatalog: schemaDefault(
+                  settingsSchema,
+                  state.officialNamespace,
+                  ['models'],
+                ),
+                api,
+                form: configForms.get(OFFICIAL_NS),
+                writable: state.writable,
+                reload: load,
+              })
+            : null,
+          state.namespace
+            ? state.rows
+                .filter((row) => row.declared !== true)
+                .map((row) => e(ProviderEditor, editorProps(row)))
+            : null,
+          hasCustomSection
+            ? e(
+                'h3',
+                { className: 'dsh-ma-section-title' },
+                tr('customProviders'),
+              )
+            : null,
+          state.namespace
+            ? state.rows
+                .filter((row) => row.declared === true)
+                .map((row) => e(ProviderEditor, editorProps(row)))
+            : null,
+        )
+      : null,
+    state.status === 'ready' && !state.namespace && !state.officialNamespace
+      ? e('p', { className: 'dsh-ma-status' }, tr('waiting'))
+      : null,
+    state.status === 'ready' && state.namespace && state.rows.length === 0
       ? e('p', { className: 'dsh-ma-status' }, tr('empty'))
       : null,
   )

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as locales from '../src/client/locales/index.ts'
 import * as iconMark from '../src/client/icon.ts'
+import { CSS } from '../src/client/styles.ts'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const BUNDLE = 'lib/client.js'
@@ -31,18 +32,87 @@ function stubReact() {
   }
 }
 
-function loadBundle() {
+function createStatefulReact() {
+  const states = new Map()
+  const effects = []
+  let activeComponent = null
+  let hookIndex = 0
+  const renderWithHooks = (Component, props) => {
+    activeComponent = Component
+    hookIndex = 0
+    try {
+      return Component(props)
+    } finally {
+      activeComponent = null
+    }
+  }
+  return {
+    react: {
+      Fragment: 'Fragment',
+      createElement: (type, props, ...children) => ({
+        type,
+        props: props || {},
+        children: children.flat(),
+      }),
+      useState: (initial) => {
+        const key = activeComponent
+        const idx = hookIndex++
+        let slots = states.get(key)
+        if (!slots) {
+          slots = []
+          states.set(key, slots)
+        }
+        if (!(idx in slots)) {
+          slots[idx] = typeof initial === 'function' ? initial() : initial
+        }
+        const setState = (next) => {
+          slots[idx] = typeof next === 'function' ? next(slots[idx]) : next
+        }
+        return [slots[idx], setState]
+      },
+      useEffect: (fn) => {
+        effects.push(fn)
+      },
+      useMemo: (factory) => factory(),
+      useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+    },
+    renderWithHooks,
+    flushEffects: () => {
+      while (effects.length > 0) {
+        const fn = effects.shift()
+        fn()
+      }
+    },
+  }
+}
+
+function collectVnodes(node, out = []) {
+  if (node == null || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) collectVnodes(item, out)
+    return out
+  }
+  out.push(node)
+  if (Array.isArray(node.children)) collectVnodes(node.children, out)
+  return out
+}
+
+function loadBundle(react = stubReact()) {
   const factories = new Map()
+  const metas = new Map()
   const window = {
     __ModuleLoader__: {
-      load: (handoff) => factories.set(handoff.id, handoff.factory),
+      load: (handoff) => {
+        factories.set(handoff.id, handoff.factory)
+        if (handoff.meta !== undefined) metas.set(handoff.id, handoff.meta)
+      },
     },
   }
   new Function('window', source(BUNDLE))(window)
   const external = new Map([
-    ['react', stubReact()],
+    ['react', react],
     [
-      '@deepseek-ai/dsh-client-ui-primitives',
+      '@deepseek-ai/dsh-client-ui-primitives/client',
       {
         Modal: 'Modal',
         IconCloseOutlineRegular: 'IconCloseOutlineRegular',
@@ -62,7 +132,7 @@ function loadBundle() {
     cache.set(id, value)
     return value
   }
-  return { require, factories }
+  return { require, factories, metas }
 }
 
 function leaves(dictionary, prefix = '', result = new Map()) {
@@ -76,8 +146,16 @@ function leaves(dictionary, prefix = '', result = new Map()) {
 }
 
 test('built bundle keeps a single injection point registering the package', () => {
-  const { factories } = loadBundle()
+  const { factories, metas } = loadBundle()
   assert.deepEqual([...factories.keys()], ['@local/dsh-advanced-model-editor'])
+  const metaFactory = metas.get('@local/dsh-advanced-model-editor')
+  assert.equal(typeof metaFactory, 'function')
+  const meta = metaFactory()
+  assert.equal(
+    typeof meta?.stylesheets?.['src/client/styles.ts']?.text,
+    'function',
+  )
+  assert.equal(meta.stylesheets['src/client/styles.ts'].text(), CSS)
 })
 
 test('built bundle materializes the plugin with the expected lifecycle contract', () => {
@@ -396,11 +474,8 @@ test('main plugin registers locale dictionaries and the additive settings sectio
       },
     },
   }
-  global.document = {
-    createElement: () => ({ dataset: {}, remove() {} }),
-    head: { appendChild() {} },
-  }
-  client.apply(ctx)
+  assert.equal(globalThis.document, undefined)
+  client.apply(ctx, {})
   assert.ok(dictionaries.zh && dictionaries.en)
   assert.equal(dictionaries.zh.nav, '模型高级配置')
   assert.equal(dictionaries.en.nav, 'Advanced Model Configuration')
@@ -442,7 +517,115 @@ test('main plugin registers locale dictionaries and the additive settings sectio
   assert.equal(section.options.id, 'model-advanced')
   assert.equal(section.options.label(), 'Advanced Model Configuration')
   assert.equal(typeof section.component, 'function')
-  delete global.document
+})
+
+test('page becomes ready when only a single LLM namespace is served', async () => {
+  for (const scenario of [
+    {
+      servedNs: 'llm-pi-ai',
+      namespaces: [{ ns: 'llm-pi-ai', schema: {}, value: {}, revision: 1 }],
+    },
+    {
+      servedNs: 'llm-deepseek',
+      namespaces: [{ ns: 'llm-deepseek', schema: {}, value: {}, revision: 1 }],
+    },
+  ]) {
+    const { react, renderWithHooks, flushEffects } = createStatefulReact()
+    const { require } = loadBundle(react)
+    const client = require('@local/dsh-advanced-model-editor')
+    let providerListCalls = 0
+    const registered = []
+    const injected = []
+    const describe = {
+      getSnapshot: () => ({
+        status: 'ready',
+        view: {
+          namespaces: scenario.namespaces,
+          writable: true,
+          hasDocument: true,
+        },
+        error: null,
+      }),
+      subscribe: () => () => {},
+      ensure: async () => {},
+    }
+    const ctx = {
+      effect: (effect) => effect(),
+      remote: {
+        $on: () => () => {},
+        llm: {
+          listProviders: async () => {
+            providerListCalls += 1
+            return { ok: true, value: [] }
+          },
+          listConfigurableProviders: async () => ({ ok: true, value: [] }),
+          discoverModels: async () => ({ ok: true, value: [] }),
+        },
+        credentials: {
+          describe: async () => ({ ok: true, value: {} }),
+          set: async () => ({ ok: true, value: undefined }),
+          unset: async () => ({ ok: true, value: undefined }),
+        },
+      },
+      configForms: {
+        describe: () => describe,
+        get: () => ({ mutate: async () => true }),
+        whileServed: (_namespaces, register) =>
+          register(new Set([scenario.servedNs])),
+      },
+      settingsSchema: {
+        rehydrate: (value) => value,
+        nodeAtPath: () => undefined,
+      },
+      locale: {
+        register: () => () => {},
+        bind: () => (key) => key,
+        subscribe: () => () => {},
+      },
+      on: () => () => {},
+      slots: {
+        inject: (name, callback) => injected.push({ name, callback }),
+        register: (options, component) => {
+          registered.push({ options, component })
+          return () => {}
+        },
+      },
+    }
+    client.apply(ctx, {})
+    for (const entry of injected) entry.callback()
+    const section = registered.find(
+      (entry) => entry.options.name === 'settings.section',
+    )
+    assert.ok(section, `section should register for ${scenario.servedNs}`)
+    const localeVnode = renderWithHooks(section.component, {})
+    const pageVnode = renderWithHooks(localeVnode.type, localeVnode.props)
+    renderWithHooks(pageVnode.type, pageVnode.props)
+    flushEffects()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const settled = renderWithHooks(pageVnode.type, pageVnode.props)
+    const nodes = collectVnodes(settled)
+    const hasStatusText = (text) =>
+      nodes.some((n) => n.type === 'p' && n.children.includes(text))
+    assert.equal(
+      hasStatusText('loading'),
+      false,
+      `${scenario.servedNs} alone must not stay in loading state`,
+    )
+    assert.equal(hasStatusText('waiting'), false)
+    const hasOfficial = nodes.some(
+      (n) =>
+        typeof n.type === 'function' &&
+        n.type.name === 'OfficialProviderEditor',
+    )
+    if (scenario.servedNs === 'llm-pi-ai') {
+      assert.equal(hasOfficial, false)
+      assert.equal(hasStatusText('empty'), true)
+      assert.equal(providerListCalls, 1)
+    } else {
+      assert.equal(hasOfficial, true)
+      assert.equal(providerListCalls, 0)
+    }
+  }
 })
 
 test('host half is a no-op plugin node with an empty inject list', () => {
@@ -459,6 +642,8 @@ test('zh and en dictionaries expose identical leaf paths', () => {
   for (const [path, value] of zh) {
     assert.equal(typeof value, 'string', `zh ${path}`)
     assert.equal(typeof en.get(path), 'string', `en ${path}`)
+    assert.ok(value.trim().length > 0, `zh ${path} empty`)
+    assert.ok(en.get(path).trim().length > 0, `en ${path} empty`)
   }
 })
 
@@ -524,7 +709,7 @@ test('the official editor states its listing posture and offers the way back', (
 })
 
 test('a protocol with no compat type renders no compat card', () => {
-  // pi-ai declares no compat type for Gemini, so there is nothing to offer.
+  // A protocol whose compat field list is empty has nothing to offer.
   // Rendering an empty card would still promise switches the adapter never
   // sends, which is the failure mode this card was rewritten to stop.
   assert.match(
@@ -540,16 +725,21 @@ test('a protocol with no compat type renders no compat card', () => {
 })
 
 test('the engine floor follows the DSH release this build targets', () => {
-  // DSH 0.2.2 requires Node 24.9 and dropped Node 22 entirely, so the plugin
+  // DSH 0.3.0-rc.1 pins its Node and peerDependency floor, so the plugin
   // mirrors that rather than advertising a runtime its own host refuses.
   const manifest = JSON.parse(source('package.json'))
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.2')
-  assert.equal(manifest.engines.node, '>=24.9.0')
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.1')
+  assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
   for (const peer of [
     '@deepseek-ai/dsh-client-ui-primitives',
     '@deepseek-ai/dsh-client-ui-slots',
   ])
-    assert.equal(manifest.peerDependencies[peer], '^0.2.2-rc.2')
+    assert.equal(manifest.peerDependencies[peer], '^0.3.0-rc.1')
+  assert.ok(
+    manifest.dsh?.client?.external?.includes(
+      '@deepseek-ai/dsh-client-ui-primitives/client',
+    ),
+  )
 })
 
 test('the nav glyph is a slot contribution, not a DOM rewrite', () => {

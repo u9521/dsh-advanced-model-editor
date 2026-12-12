@@ -1,4 +1,4 @@
-import type { ProviderProfile, RpcEnvelope } from './types.ts'
+import type { ProviderProfile, RemoteResult } from './types.ts'
 
 /** Accepted capacity spellings: a decimal count with an optional unit suffix. */
 const CAPACITY_PATTERN =
@@ -129,9 +129,9 @@ export function setIn(
   return next
 }
 
-export function valueOf<T = unknown>(response: RpcEnvelope): T {
-  if (!response.result.ok) throw new Error(response.result.error.message)
-  return response.result.value as T
+export function valueOf<T>(response: RemoteResult<T>): T {
+  if (!response.ok) throw new Error(response.error.message)
+  return response.value
 }
 
 export function responseMessage(error: unknown): string {
