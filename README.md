@@ -1,16 +1,18 @@
 # dsh-advanced-model-editor
 
-A DeepSeek Harness WebUI plugin that adds an **Advanced Model Configuration** section to the
-Settings page. It manages LLM provider profiles across the settings namespaces — the
-custom provider namespace (`llm-pi-ai`) and the official provider namespace
-(`llm-deepseek`) — including built-in and custom providers, model lists,
+A DeepSeek Harness WebUI plugin that adds an **Advanced Model Configuration** page through
+the Plugin Manager's `plugins.row.config` slot — the component row's inline configuration
+page, key `@local/dsh-advanced-model-editor#model-advanced`. It manages LLM provider profiles across
+the settings namespaces — the custom provider namespace (`llm-pi-ai`), the official
+provider namespace (`llm-deepseek`) and basic support for `llm-deepseek-account` —
+including built-in and custom providers, model lists,
 reasoning/thinking options, headers, retry policy and more, with the same validation
 and conflict rules as the official settings UI.
 
 Reads and writes ride DSH's shared settings services (`ctx.configForms` /
 `ctx.settingsSchema`), so this page and the official Models page share one document
-mirror and one revision queue instead of racing each other. The section appears only
-while one of its namespaces is actually served, and it shows the provider facts DSH
+mirror and one revision queue instead of racing each other. The entry is mounted on the
+bundle row's inline configuration page in the Plugins page, and it shows the provider facts DSH
 directory reports — the endpoint a profile inherits (`defaultBaseURL` / `baseURLEnv`),
 the route's own authentication (`nativeAuth`, including OAuth) and any catalog
 diagnostic — so a keyless route no longer reads as a missing credential.
@@ -25,11 +27,12 @@ Gemini API. The persona editor narrows itself to what each protocol accepts: Gem
 routes offer only the four reasoning levels its implementation recognizes, take
 their effort values from the same fixed vocabulary, and show no compatibility
 switch at all — pi-ai gives that protocol no compat type, so a switch set on it
-would be skipped or refused.
+would be skipped or refused. Google-compatible routes also expose
+`thinkingConfig` and `requiresToolCallId` compatibility switches.
 
 ## Requirements
 
-- **DSH** `^0.3.0-rc.1` — only the current release is supported. There is no
+- **DSH** `^0.4.0-rc.1` — only the current release is supported. There is no
   backward-compatibility layer for older DSH versions.
 - **Node.js** `^24.22.3 || >=26.13.1`, the version DSH itself now requires.
 
@@ -43,7 +46,7 @@ Install directly from the GitHub `dist` branch (pre-built by CI, no manual clone
 dsh plugin --profile web add github:u9521/dsh-advanced-model-editor#dist
 ```
 
-Then **restart web** (`dsh web`) and **hard-refresh** your browser (Cmd+Shift+R). The plugin appears as **Advanced Model Configuration** in Settings.
+Then **restart web** (`dsh web`) and **hard-refresh** your browser (Cmd+Shift+R). Open the plugin's bundle on the **Plugins** page, then its `model-advanced` component row's inline configuration page, to enter **Advanced Model Configuration** via `plugins.row.config` (key `@local/dsh-advanced-model-editor#model-advanced`).
 
 ### Upgrade (Remote Install)
 
@@ -116,7 +119,7 @@ Then **restart web** (`dsh web`) and **hard-refresh** the browser (Cmd+Shift+R).
 | `pnpm run build` | Full build (runs `tsc` type check + generates `lib/` bundles) |
 | `pnpm run check` | Type check only (`tsc --noEmit`) without emitting files |
 | `pnpm test` | Full build, then run the test suite (`node --test`) |
-| `pnpm run lint` | ESLint, type check, test suite, and Prettier check in one pass (CI gate) |
+| `pnpm run lint` | ESLint, type check, and Prettier check in one pass (CI gate) |
 | `pnpm run lint:fix` | Apply ESLint fixes, then rewrite the files with Prettier |
 | `pnpm run fmt` | Format source and config files with Prettier |
 | `pnpm run fmt:check` | Check code formatting compliance |

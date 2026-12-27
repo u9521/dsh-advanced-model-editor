@@ -1,10 +1,11 @@
 import { filterCompatForProtocol } from './compat.ts'
-import { MODALITIES, PROFILE_FIELDS } from './constants.ts'
+import { MODALITIES } from './constants.ts'
 import type {
   CompatProfile,
   DiscoveredModel,
   EditorState,
   Modality,
+  ModelOverride,
   ModelProfile,
   ProviderProfile,
   SettingsNamespaceView,
@@ -19,8 +20,8 @@ import { at, clone, isObject, owns } from './utils.ts'
  */
 export function disclosedModalities(candidate: DiscoveredModel): Modality[] {
   return Array.isArray(candidate.inputModalities)
-    ? candidate.inputModalities.filter((item): item is Modality =>
-        (MODALITIES as string[]).includes(item),
+    ? candidate.inputModalities.filter((item: unknown): item is Modality =>
+        (MODALITIES as string[]).includes(item as string),
       )
     : []
 }
@@ -49,18 +50,32 @@ export function discoveredModelProfile(
   }
 }
 
+/**
+ * Initial editor state for one profile path.
+ * @param namespace - namespace view carrying the resolved value and user layer.
+ * @param path - path of the profile inside the namespace.
+ * @param fields - the schema-derived field list to mark inherited/overridden;
+ *   omitted, the keys present in the profile and user layer are used.
+ * @returns the cloned profile and its per-field explicit map.
+ */
 export function initialEditorState(
   namespace: SettingsNamespaceView | undefined,
-  path: string[],
+  path: readonly string[],
+  fields: readonly string[] = [],
 ): EditorState {
   const profile = clone<ProviderProfile>(
     (at(namespace?.value, path) || {}) as ProviderProfile,
   )
   const user = at(namespace?.user, path) || {}
+  const names = new Set<string>([
+    ...fields,
+    ...Object.keys(profile),
+    ...(isObject(user) ? Object.keys(user) : []),
+  ])
   return {
     profile,
     explicit: Object.fromEntries(
-      PROFILE_FIELDS.map((field) => [field, owns(user, field)]),
+      [...names].map((field) => [field, owns(user, field)]),
     ),
   }
 }
@@ -72,13 +87,20 @@ export function hasUserProfile(
   return isObject(at(namespace?.user, path))
 }
 
-export function filterCompatByProtocol(
-  compat: CompatProfile | undefined,
-  api: string | undefined,
-): CompatProfile | undefined {
-  // One rule lives in ./compat.ts: an unknown protocol falls back to the same
-  // set the editor renders, instead of dropping every key as it used to.
-  return filterCompatForProtocol(compat, api)
+/**
+ * Filter one model entry's `compat` to the fields its protocol accepts,
+ * returning a new entry when anything is dropped.
+ */
+function filterEntryCompat<T extends { compat?: CompatProfile }>(
+  entry: T,
+  api: string,
+): T {
+  if (!owns(entry, 'compat')) return entry
+  const cleaned = filterCompatForProtocol(entry.compat, api)
+  const next: T = { ...entry }
+  if (cleaned === undefined) delete next.compat
+  else next.compat = cleaned
+  return next
 }
 
 /**
@@ -94,29 +116,21 @@ export function stripModelCompat(
   api: string | undefined,
 ): ProviderProfile {
   if (api === undefined) return profile
-  const next = clone(profile)
+  // Always copy the profile: a route with no route-level compat still gets a
+  // filtered models array and overrides map, and assigning those on the input
+  // object would mutate the caller's draft.
+  const next: ProviderProfile = { ...profile }
   if (owns(next, 'compat')) {
-    const cleaned = filterCompatByProtocol(next.compat, api)
+    const cleaned = filterCompatForProtocol(next.compat, api)
     if (cleaned === undefined) delete next.compat
     else next.compat = cleaned
   }
   if (Array.isArray(next.models))
-    next.models = next.models.map((model) => {
-      const entry = { ...model }
-      const cleaned = filterCompatByProtocol(entry.compat, api)
-      if (cleaned === undefined) delete entry.compat
-      else entry.compat = cleaned
-      return entry
-    })
+    next.models = next.models.map((model) => filterEntryCompat(model, api))
   if (isObject(next.modelOverrides)) {
-    const overrides: Record<string, ModelProfile> = {}
-    for (const [id, model] of Object.entries(next.modelOverrides)) {
-      const entry = { ...(model as ModelProfile) }
-      const cleaned = filterCompatByProtocol(entry.compat, api)
-      if (cleaned === undefined) delete entry.compat
-      else entry.compat = cleaned
-      overrides[id] = entry
-    }
+    const overrides: Record<string, ModelOverride> = {}
+    for (const [id, model] of Object.entries(next.modelOverrides))
+      overrides[id] = filterEntryCompat(model, api)
     next.modelOverrides = overrides
   }
   return next

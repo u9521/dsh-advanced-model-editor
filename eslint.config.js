@@ -31,13 +31,13 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
     languageOptions: {
       globals: { ...globals.browser },
     },
   },
   {
-    files: ['src/**/*.ts', '**/*.mjs'],
+    files: ['src/**/*.ts', 'src/**/*.tsx', '**/*.mjs'],
     rules: {
       '@typescript-eslint/no-unused-vars': [
         'error',
@@ -48,7 +48,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
     },

@@ -1,15 +1,14 @@
-import { profileFieldChoices } from './choices.ts'
 import type { CredentialWrite } from './commit.ts'
 import { diffProfile } from './commit.ts'
 import { stripModelCompat } from './state.ts'
 import type {
   EditorState,
+  JsonValue,
   ProviderProfile,
   ProviderRow,
-  SettingsNamespaceView,
   SettingsPathOp,
 } from './types.ts'
-import { equal, owns } from './utils.ts'
+import { at, clone, equal } from './utils.ts'
 
 /** What one Apply click will do, resolved before any input is validated. */
 export interface SavePlan {
@@ -37,8 +36,6 @@ export interface SavePlanInput {
   keyRef: string
   /** The fields the route's schema offers, in declaration order. */
   chosen: readonly string[]
-  /** Optional namespace view for deriving live profile fields from schema. */
-  namespace?: SettingsNamespaceView
 }
 
 /**
@@ -54,19 +51,24 @@ export interface SavePlanInput {
  */
 export function planSave(input: SavePlanInput): SavePlan {
   const cleaned = stripModelCompat(input.draft, input.draft.api)
-  const ofRoute = new Set(input.chosen)
-  const since = input.baseline.profile
+  // The settings schema materializes an empty `compat: {}` on every route and
+  // model, so the baseline needs the same normalization as the draft: without
+  // it an untouched editor compares unequal and reports a phantom save.
+  const since = stripModelCompat(
+    input.baseline.profile,
+    input.baseline.profile.api,
+  )
   const wasExplicit = input.baseline.explicit
   const ops: SettingsPathOp[] = []
 
-  const fieldOrder = new Set([
-    ...profileFieldChoices(input.namespace),
-    ...input.chosen,
-  ])
+  // `chosen` is the route schema's declared field list, in declaration order
+  // (`profileFieldChoices(schema, view)`). A key the user typed always writes
+  // `apiKeyEnv`, even when the route schema does not declare it.
+  const fieldOrder = input.chosen.includes('apiKeyEnv')
+    ? input.chosen
+    : [...input.chosen, 'apiKeyEnv']
   for (const field of fieldOrder) {
-    // A field the route's schema does not offer is not this route's to write.
-    if (!ofRoute.has(field) && field !== 'apiKeyEnv') continue
-    const value = cleaned[field]
+    const value = at(cleaned, [field])
     const present = input.explicit[field] === true
     if (wasExplicit[field] === true && !present) {
       ops.push({ op: 'unset', path: [...input.row.settingsPath, field] })
@@ -76,11 +78,12 @@ export function planSave(input: SavePlanInput): SavePlan {
     if (!present) continue
     // Opening a card must not rewrite a value the user never touched; only an
     // actual difference becomes an op, which is what the Host's own page does.
-    if (wasExplicit[field] === true && equal(since[field], value)) continue
+    if (wasExplicit[field] === true && equal(at(since, [field]), value))
+      continue
     ops.push({
       op: 'set',
       path: [...input.row.settingsPath, field],
-      value,
+      value: clone(value) as JsonValue,
     })
   }
 
@@ -109,7 +112,9 @@ export function planSave(input: SavePlanInput): SavePlan {
       )
       .map((name) => [
         name,
-        name === 'apiKeyEnv' && !namesApiKey ? input.keyRef : cleaned[name],
+        name === 'apiKeyEnv' && !namesApiKey
+          ? input.keyRef
+          : at(cleaned, [name]),
       ]),
   ) as ProviderProfile
 
@@ -129,19 +134,10 @@ export function planSave(input: SavePlanInput): SavePlan {
  * @param draft - the drafted profile.
  * @returns ordered operations; empty when nothing changed.
  */
-export function planReplace(
+export function planReplace<T extends object>(
   path: readonly string[],
   baseline: unknown,
-  draft: ProviderProfile,
+  draft: T,
 ): SettingsPathOp[] {
   return diffProfile(path, baseline, draft)
-}
-
-/**
- * Whether a profile names its own credential reference.
- * @param profile - the drafted profile.
- * @returns whether `apiKeyEnv` is a non-empty string.
- */
-export function namesCredentialRef(profile: ProviderProfile): boolean {
-  return owns(profile, 'apiKeyEnv') && typeof profile.apiKeyEnv === 'string'
 }

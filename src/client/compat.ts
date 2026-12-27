@@ -1,11 +1,18 @@
 import {
   CACHE_CONTROL_FORMATS,
+  DEFAULT_PROTOCOL,
+  GOOGLE_THINKING_CONFIGS,
   MAX_TOKENS_FIELDS,
   PROMPT_CACHE_KEY_MODES,
   THINKING_FORMATS,
   THINKING_TOKEN_BUDGET_FIELDS,
 } from './constants.ts'
-import type { CompatProfile } from './types.ts'
+import type { CompatProfile, Protocol } from './types.ts'
+
+export { DEFAULT_PROTOCOL }
+
+/** Every key the pi-ai compat profile accepts. */
+export type CompatKey = keyof CompatProfile
 
 /**
  * One entry of the route compatibility table.
@@ -18,7 +25,7 @@ import type { CompatProfile } from './types.ts'
  */
 export interface CompatField {
   /** Key as the route's `compat` dict spells it. */
-  key: string
+  key: CompatKey
   /**
    * Which control the editor renders: a tri-state switch, a string enum, an
    * integer, or a free-form JSON object (`chatTemplate*`).
@@ -59,6 +66,8 @@ export const COMPAT_FIELDS: readonly CompatField[] = [
   { key: 'vllmPriority', kind: 'integer' },
   { key: 'supportsMaxOutputTokens', kind: 'boolean' },
   { key: 'supportsStrictMode', kind: 'boolean' },
+  { key: 'thinkingConfig', kind: 'enum', choices: GOOGLE_THINKING_CONFIGS },
+  { key: 'requiresToolCallId', kind: 'boolean' },
   {
     key: 'cacheControlFormat',
     kind: 'enum',
@@ -82,7 +91,7 @@ export const COMPAT_FIELDS: readonly CompatField[] = [
 ]
 
 /** Compat keys each wire protocol accepts, in declaration order. */
-export const COMPAT_PROTOCOL_FIELDS: Record<string, readonly string[]> = {
+export const COMPAT_PROTOCOL_FIELDS: Record<Protocol, readonly CompatKey[]> = {
   'openai-completions': [
     'thinkingFormat',
     'supportsReasoningEffort',
@@ -126,29 +135,27 @@ export const COMPAT_PROTOCOL_FIELDS: Record<string, readonly string[]> = {
     'supportsMidConvoToolChanges',
     'supportsLongCacheRetention',
   ],
-  // GOOGLE_COMPAT_GATE in llm-pi-ai offers only supportsStrictMode.
-  'google-generative-ai': ['supportsStrictMode'],
+  // GOOGLE_COMPAT_GATE in llm-pi-ai offers supportsStrictMode, thinkingConfig,
+  // and requiresToolCallId.
+  'google-generative-ai': [
+    'supportsStrictMode',
+    'thinkingConfig',
+    'requiresToolCallId',
+  ],
 }
-
-/** The protocol used when a route names none, matching the adapter's default. */
-export const DEFAULT_PROTOCOL = 'openai-completions'
 
 /**
  * The compat fields one route's protocol offers, in table order.
- * @param api - the route's wire protocol; an unset or unknown protocol takes
- *   the same set the editor and the adapter default to.
+ * @param api - the route's wire protocol. An unset protocol takes
+ *   {@link DEFAULT_PROTOCOL}; an unknown protocol has no compat type, so it
+ *   offers no fields (the adapter refuses or ignores them).
  * @returns the offered fields; empty when the protocol declares no compat type.
  */
 export function compatFields(api: string | undefined): CompatField[] {
   const key = api ?? DEFAULT_PROTOCOL
-  // A protocol the table names keeps its own list even when it is empty; only
-  // a protocol the table does not know falls back to the default set.
-  const allowed = Object.prototype.hasOwnProperty.call(
-    COMPAT_PROTOCOL_FIELDS,
-    key,
-  )
-    ? COMPAT_PROTOCOL_FIELDS[key]
-    : COMPAT_PROTOCOL_FIELDS[DEFAULT_PROTOCOL]
+  if (!Object.prototype.hasOwnProperty.call(COMPAT_PROTOCOL_FIELDS, key))
+    return []
+  const allowed = COMPAT_PROTOCOL_FIELDS[key as Protocol]
   return COMPAT_FIELDS.filter((field) => allowed.includes(field.key))
 }
 
@@ -183,7 +190,7 @@ export function filterCompatForProtocol(
   api: string | undefined,
 ): CompatProfile | undefined {
   if (compat === undefined) return undefined
-  const allowed = new Set(compatFields(api).map((field) => field.key))
+  const allowed = new Set<string>(compatFields(api).map((field) => field.key))
   const filtered: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(compat)) {
     if (allowed.has(key) && compatValueConfigured(value)) filtered[key] = value

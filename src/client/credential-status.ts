@@ -1,4 +1,4 @@
-import { tr } from './i18n.ts'
+import { translateEnglish, type Translator } from './locales/index.ts'
 import type { CredentialInfo, LlmNativeAuth } from './types.ts'
 
 /** Redacted credential state per reference, as the page and the field hold it. */
@@ -18,6 +18,7 @@ export type CredentialChecks = Readonly<Record<string, CredentialInfo>>
  * @param checks - redacted state per environment reference.
  * @param hasNamedRef - whether the profile names an `apiKeyEnv` itself.
  * @param namedRef - the reference the profile names, or the derived default.
+ * @param t - translator for the active language; defaults to English.
  * @returns the status text shown beside the key input.
  */
 export function credentialStatus(
@@ -25,21 +26,22 @@ export function credentialStatus(
   checks: CredentialChecks | undefined,
   hasNamedRef: boolean,
   namedRef: string,
+  t: Translator = translateEnglish,
 ): string {
   if (hasNamedRef || nativeAuth === undefined) {
     const configured = checks?.[namedRef]?.configured === true
     return configured
-      ? tr('credential.configured')
-      : tr('credential.notConfigured')
+      ? t('credential.configured')
+      : t('credential.notConfigured')
   }
   const present = nativeAuth.env.filter(
-    (name) => checks?.[name]?.configured === true,
+    (name: string) => checks?.[name]?.configured === true,
   )
   if (present.length > 0)
-    return tr('credential.nativeConfigured', { refs: present.join(', ') })
-  if (nativeAuth.oauth) return tr('credential.nativeOAuth')
-  if (nativeAuth.env.length === 0) return tr('credential.nativeNone')
-  return tr('credential.nativeMissing', { refs: nativeAuth.env.join(', ') })
+    return t('credential.nativeConfigured', { refs: present.join(', ') })
+  if (nativeAuth.oauth) return t('credential.nativeOAuth')
+  if (nativeAuth.env.length === 0) return t('credential.nativeNone')
+  return t('credential.nativeMissing', { refs: nativeAuth.env.join(', ') })
 }
 
 /**

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  ACCOUNT_FIELDS,
   MAX_IMAGE_BYTES,
   OFFICIAL_FIELDS,
   OFFICIAL_REASONING,
@@ -31,6 +32,7 @@ import {
 } from '../src/client/choices.ts'
 import { formatCapacity, parseCapacity } from '../src/client/utils.ts'
 import {
+  validateAccountProfile,
   validateModel,
   validateOfficialProfile,
   validateProfile,
@@ -345,24 +347,24 @@ test('rejects invalid retry, simultaneous catalog modes, and invalid model reaso
       retryableCodes: [],
       backoff: { initialDelayMs: 20, maxDelayMs: 10, jitterRatio: 2 },
     }).join(' '),
-    /retryCodes|backoffOrder/,
+    /Retryable codes|Initial delay/,
   )
   assert.match(
     validateProfile({
       models: [{ id: 'one' }],
       modelOverrides: { one: {} },
     }).join(' '),
-    /catalogConflict/,
+    /Custom models and model overrides cannot both be enabled/,
   )
   assert.match(
     validateModel({ id: 'one', reasoningEfforts: { high: '' } }).join(' '),
-    /validation\.invalid/,
+    /is invalid/,
   )
   // A map that declares only `off` offers no thinking level, which the adapter
   // refuses rather than reading as "reasoning available but never sent".
   assert.match(
     validateModel({ id: 'one', reasoningEfforts: { off: null } }).join(' '),
-    /effortsNeedsLevel/,
+    /at least one level besides off/,
   )
 })
 
@@ -395,7 +397,7 @@ test('a native-auth route needs no credential reference', () => {
   // A reference that IS present must still be a legal environment name.
   assert.match(
     validateProfile({ apiKeyEnv: 'not a ref' }).join(' '),
-    /credentialRef/,
+    /Credential reference/,
   )
 })
 
@@ -473,7 +475,7 @@ test('rejects invalid official profile vision, file, thinking, and model configu
       thinking: 'disabled',
       reasoningEffort: 'high',
     }).join(' '),
-    /thinkingDisabledReasoning/,
+    /Reasoning effort must be off when thinking is disabled/,
   )
 
   // Text-only model cannot declare image parameters
@@ -487,7 +489,7 @@ test('rejects invalid official profile vision, file, thinking, and model configu
         },
       ],
     }).join(' '),
-    /textOnlyImageLimits/,
+    /Text-only models cannot declare image parameters/,
   )
 
   // Quantum exceeds max
@@ -496,7 +498,7 @@ test('rejects invalid official profile vision, file, thinking, and model configu
       maxRequestFilesBytes: 1000,
       imageOffloadByteQuantum: 2000,
     }).join(' '),
-    /quantumExceedsMax/,
+    /cannot exceed its corresponding limit/,
   )
 
   // File refresh margin must be less than file expires
@@ -505,7 +507,7 @@ test('rejects invalid official profile vision, file, thinking, and model configu
       fileExpiresAfterSeconds: 3600,
       fileRefreshMarginSeconds: 3600,
     }).join(' '),
-    /fileRefreshOrder/,
+    /File refresh margin must be less than file expiry/,
   )
 
   // File expiry below minimum (3600s)
@@ -513,7 +515,7 @@ test('rejects invalid official profile vision, file, thinking, and model configu
     validateOfficialProfile({
       fileExpiresAfterSeconds: 100,
     }).join(' '),
-    /validation\.number/,
+    /is invalid/,
   )
 
   // Duplicate model id
@@ -521,7 +523,7 @@ test('rejects invalid official profile vision, file, thinking, and model configu
     validateOfficialProfile({
       models: [{ id: 'dup' }, { id: 'dup' }],
     }).join(' '),
-    /duplicateModel/,
+    /is duplicated/,
   )
 
   // Invalid systemPromptUpdate (only in-history allowed)
@@ -592,7 +594,7 @@ test('accepts and validates compat fields (thinkingTokenBudgetField, vllmPriorit
     validateProfile({
       compat: { vllmPriority: 1.5 }, // must be integer
     }).join(' '),
-    /number/,
+    /is invalid/,
   )
 })
 
@@ -660,7 +662,10 @@ test('accepts advanced pi-ai provider with image payload and new thinking format
 })
 
 test('creates default custom reasoning efforts in order from off to max', () => {
-  const defaultEfforts = createDefaultReasoningEfforts()
+  const defaultEfforts = createDefaultReasoningEfforts(
+    'openai-completions',
+    THINKING_LEVELS,
+  )
   assert.deepEqual(defaultEfforts, {
     off: null,
     minimal: 'minimal',
@@ -685,23 +690,26 @@ test('a Gemini route offers only the levels its implementation resolves', () => 
   // pi-ai's Gemini implementation throws unless the level it resolves lands on
   // one of five names, so a fresh map for such a route holds exactly those and
   // no `off`, whose value the implementation never reads as a level.
-  assert.deepEqual(protocolReasoningLevels('google-generative-ai'), [
-    'minimal',
-    'low',
-    'medium',
-    'high',
-    'xhigh',
-  ])
-  assert.deepEqual(createDefaultReasoningEfforts('google-generative-ai'), {
-    minimal: 'minimal',
-    low: 'low',
-    medium: 'medium',
-    high: 'high',
-    xhigh: 'xhigh',
-  })
+  assert.deepEqual(
+    protocolReasoningLevels('google-generative-ai', THINKING_LEVELS),
+    ['minimal', 'low', 'medium', 'high', 'xhigh'],
+  )
+  assert.deepEqual(
+    createDefaultReasoningEfforts('google-generative-ai', THINKING_LEVELS),
+    {
+      minimal: 'minimal',
+      low: 'low',
+      medium: 'medium',
+      high: 'high',
+      xhigh: 'xhigh',
+    },
+  )
   // Every other protocol keeps the schema's full set, including an unset one.
   for (const api of [undefined, 'openai-completions', 'anthropic-messages'])
-    assert.deepEqual(protocolReasoningLevels(api), THINKING_LEVELS)
+    assert.deepEqual(
+      protocolReasoningLevels(api, THINKING_LEVELS),
+      THINKING_LEVELS,
+    )
 })
 
 test('refuses reasoning a Gemini route cannot send and accepts what it can', () => {
@@ -731,13 +739,17 @@ test('refuses reasoning a Gemini route cannot send and accepts what it can', () 
   )
   assert.deepEqual(geminiErrors({ xhigh: 'xhigh' }), [])
   // A level outside the five names would fail at request time, not at save.
-  assert.deepEqual(geminiErrors({ max: 'max' }), ['validation.geminiLevel'])
-  assert.deepEqual(geminiErrors({ off: 'off' }), ['validation.geminiLevel'])
+  assert.deepEqual(geminiErrors({ max: 'max' }), [
+    'Gemini accepts only minimal, low, medium, high, and xhigh reasoning levels; max is not one of them.',
+  ])
+  assert.deepEqual(geminiErrors({ off: 'off' }), [
+    'Gemini accepts only minimal, low, medium, high, and xhigh reasoning levels; off is not one of them.',
+  ])
   // An alias resolving to one of the names is legal: the implementation
   // compares the resolved string, not the configured spelling.
   assert.deepEqual(geminiErrors({ high: 'HIGH' }), [])
   assert.deepEqual(geminiErrors({ high: 'very-high' }), [
-    'validation.geminiValue',
+    'Gemini resolves high through its thinking level map, so the wire value must be minimal, low, medium, high, or xhigh.',
   ])
   // The route-level check refuses the same configuration on the route itself,
   // because a model entry's efforts are judged by the route's protocol too.
@@ -772,7 +784,7 @@ test('validates the official model toolUpdate mode', () => {
     models: [{ id: 'm', toolUpdate: 'never' }],
   })
   assert.equal(rejected.length, 1)
-  assert.match(rejected[0], /validation\.invalid/)
+  assert.match(rejected[0], /is invalid/)
 })
 
 test('validates both retry policy shapes with upstream optionality', () => {
@@ -807,22 +819,22 @@ test('validates both retry policy shapes with upstream optionality', () => {
   // A malformed backoff, a missing/unknown mode, and an empty code list stay invalid.
   assert.match(
     validateRetryPolicy({ mode: 'normal', backoff: 'x' }).join(' '),
-    /validation\.retry/,
+    /Retry policy is invalid/,
   )
   assert.match(
     validateRetryPolicy({ mode: 'normal', backoff: { jitterRatio: 2 } }).join(
       ' ',
     ),
-    /validation\.number/,
+    /Jitter ratio is invalid/,
   )
-  assert.match(validateRetryPolicy({}).join(' '), /validation\.retry/)
+  assert.match(validateRetryPolicy({}).join(' '), /Retry policy is invalid/)
   assert.match(
     validateRetryPolicy({ mode: 'sometimes' }).join(' '),
-    /validation\.retry/,
+    /Retry policy is invalid/,
   )
   assert.match(
     validateRetryPolicy({ mode: 'normal', retryableCodes: [] }).join(' '),
-    /retryCodes/,
+    /Retryable codes/,
   )
 })
 
@@ -997,7 +1009,7 @@ test('validates requestImageBudgetCount, requestImageMaxDimension, and image byt
       maxRequestImageBytes: 19,
       requestImageBudgetCount: 5,
     }),
-    ['validation.imageBudgetExceedsBytes'],
+    ['Max request image bytes must allow at least 4 bytes per budgeted image.'],
   )
   // Both fields require positive integers.
   assert.equal(
@@ -1054,23 +1066,23 @@ test('validates official file upload retry fields and imageTargetBytes', () => {
 
   assert.match(
     validateOfficialProfile({ fileUploadConcurrency: 0 }).join(' '),
-    /validation\.number/,
+    /File upload concurrency is invalid/,
   )
   assert.match(
     validateOfficialProfile({ fileUploadConcurrency: 4 }).join(' '),
-    /validation\.number/,
+    /File upload concurrency is invalid/,
   )
   assert.match(
     validateOfficialProfile({ fileUploadMaxRetries: -1 }).join(' '),
-    /validation\.number/,
+    /File upload max retries is invalid/,
   )
   assert.match(
     validateOfficialProfile({ fileUploadMaxRetries: 3 }).join(' '),
-    /validation\.number/,
+    /File upload max retries is invalid/,
   )
   assert.match(
     validateOfficialProfile({ fileUploadRetryDelayMs: 0 }).join(' '),
-    /validation\.number/,
+    /File upload retry delay \(ms\) is invalid/,
   )
 
   // imageTargetBytes bounds (1..32 MiB) and text-only model rejection.
@@ -1078,7 +1090,7 @@ test('validates official file upload retry fields and imageTargetBytes', () => {
     validateOfficialProfile({
       models: [{ id: 'text-only', imageTargetBytes: 1024 }],
     }).join(' '),
-    /validation\.textOnlyImageLimits/,
+    /Text-only models cannot declare image parameters/,
   )
   assert.match(
     validateOfficialProfile({
@@ -1090,7 +1102,7 @@ test('validates official file upload retry fields and imageTargetBytes', () => {
         },
       ],
     }).join(' '),
-    /validation\.textOnlyImageLimits/,
+    /Text-only models cannot declare image parameters/,
   )
   assert.match(
     validateOfficialProfile({
@@ -1102,7 +1114,7 @@ test('validates official file upload retry fields and imageTargetBytes', () => {
         },
       ],
     }).join(' '),
-    /validation\.number/,
+    /Image target bytes is invalid/,
   )
   assert.match(
     validateOfficialProfile({
@@ -1114,12 +1126,12 @@ test('validates official file upload retry fields and imageTargetBytes', () => {
         },
       ],
     }).join(' '),
-    /validation\.number/,
+    /Image target bytes is invalid/,
   )
 })
 
-test('validates and filters new 0.3.0-rc.1 compat fields and anthropic mid-convo dependency', () => {
-  // google-generative-ai supports only supportsStrictMode
+test('validates and filters new 0.4.0-rc.1 compat fields and anthropic mid-convo dependency', () => {
+  // google-generative-ai offers supportsStrictMode, thinkingConfig and requiresToolCallId
   assert.deepEqual(
     validateProfile({
       api: 'google-generative-ai',
@@ -1167,7 +1179,7 @@ test('validates and filters new 0.3.0-rc.1 compat fields and anthropic mid-convo
       api: 'openai-responses',
       compat: { promptCacheKeyMode: 'always' },
     }).join(' '),
-    /validation\.invalid/,
+    /is invalid/,
   )
 
   // anthropic-messages mid-conversation tool changes vs system messages cross-check
@@ -1179,7 +1191,9 @@ test('validates and filters new 0.3.0-rc.1 compat fields and anthropic mid-convo
         supportsMidConvoSystemMessages: false,
       },
     }),
-    ['validation.midConvoToolsRequireSystemMessages'],
+    [
+      'Mid-conversation tool changes require mid-conversation system message support.',
+    ],
   )
   assert.deepEqual(
     validateProfile({
@@ -1211,36 +1225,52 @@ test('validates and filters new 0.3.0-rc.1 compat fields and anthropic mid-convo
         },
       ],
     }),
-    ['validation.midConvoToolsRequireSystemMessages'],
+    [
+      'Mid-conversation tool changes require mid-conversation system message support.',
+    ],
   )
 })
 
-test('planSave orders writes using dynamic profileFieldChoices when namespace schema is supplied', () => {
-  const namespace = {
-    ns: SETTINGS_NS,
-    revision: 1,
-    schema: {
-      type: 'object',
-      dict: {
-        providers: {
-          type: 'dict',
-          inner: {
-            type: 'object',
-            dict: {
-              requestImageMaxDimension: { type: 'number' },
-              baseURL: { type: 'string' },
-              apiKeyEnv: { type: 'string' },
-            },
+test('planSave orders writes using dynamic profileFieldChoices when a schema is supplied', () => {
+  const nodes = {
+    type: 'object',
+    dict: {
+      providers: {
+        type: 'dict',
+        inner: {
+          type: 'object',
+          dict: {
+            requestImageMaxDimension: { type: 'number' },
+            baseURL: { type: 'string' },
+            apiKeyEnv: { type: 'string' },
           },
         },
       },
     },
   }
-  assert.deepEqual(profileFieldChoices(namespace), [
-    'requestImageMaxDimension',
-    'baseURL',
-    'apiKeyEnv',
-  ])
+  const schema = {
+    rehydrate: (value) => value,
+    nodeAtPath(root, path) {
+      let node = root
+      for (const key of path) {
+        if (node === undefined) return undefined
+        if (node.type === 'object') node = node.dict?.[key]
+        else if (node.type === 'dict' || node.type === 'array')
+          node = node.inner
+        else return undefined
+      }
+      return node
+    },
+  }
+  const view = {
+    ns: SETTINGS_NS,
+    revision: 1,
+    schema: nodes,
+    value: {},
+    user: {},
+  }
+  const chosen = profileFieldChoices(schema, view)
+  assert.deepEqual(chosen, ['requestImageMaxDimension', 'baseURL', 'apiKeyEnv'])
   const plan = planSave({
     row: rowFor('cpa'),
     draft: { baseURL: 'https://x.example/v1', requestImageMaxDimension: 2048 },
@@ -1248,11 +1278,131 @@ test('planSave orders writes using dynamic profileFieldChoices when namespace sc
     explicit: { baseURL: true, requestImageMaxDimension: true },
     keyValue: '',
     keyRef: 'CPA_API_KEY',
-    chosen: ['baseURL', 'requestImageMaxDimension'],
-    namespace,
+    chosen,
   })
   assert.deepEqual(
     plan.ops.map((op) => op.path.at(-1)),
     ['requestImageMaxDimension', 'baseURL'],
+  )
+})
+
+test('validateAccountProfile accepts the 22 shared DeepSeek fields and modelOverrides', () => {
+  const shared = {
+    baseURL: 'https://api.deepseek.com',
+    thinking: 'enabled',
+    reasoningEffort: 'high',
+    maxTokens: 256000,
+    defaultContextWindow: 1000000,
+    streamIdleTimeoutMs: 300000,
+    maxRequestFilesBytes: 134217728,
+    maxInlineRequestImageBytes: 20971520,
+    maxImagesPerRequest: 600,
+    imageOffloadByteQuantum: 67108864,
+    inlineImageOffloadByteQuantum: 10485760,
+    imageOffloadCountQuantum: 20,
+    fileUploadConcurrency: 3,
+    fileUploadMaxRetries: 2,
+    fileUploadRetryDelayMs: 500,
+    filesApiTimeoutMs: 60000,
+    fileExpiresAfterSeconds: 604800,
+    fileRefreshMarginSeconds: 3600,
+    fileQuotaCleanupBatch: 100,
+    retryPolicy: { mode: 'normal', maxRetries: 2, retryableCodes: ['SERVER'] },
+    modelsTimeoutMs: 5000,
+    modelsMaxAgeMs: 600000,
+  }
+  assert.equal(ACCOUNT_FIELDS.length, 23)
+  assert.equal(Object.keys(shared).length, 22)
+  assert.equal(ACCOUNT_FIELDS.includes('models'), false)
+  assert.equal(ACCOUNT_FIELDS.includes('apiKeyEnv'), false)
+  assert.deepEqual(
+    [...ACCOUNT_FIELDS].filter((field) => field !== 'modelOverrides').sort(),
+    Object.keys(shared).sort(),
+  )
+  assert.deepEqual(validateAccountProfile(shared), [])
+  assert.deepEqual(
+    validateAccountProfile({ ...shared, modelOverrides: {} }),
+    [],
+  )
+  assert.deepEqual(
+    validateAccountProfile({
+      ...shared,
+      modelOverrides: {
+        'deepseek-chat': { contextWindow: 128000, inputModalities: [] },
+        'deepseek-reasoner': {
+          inputModalities: ['text', 'image'],
+          imagePixelBudget: 'low',
+        },
+      },
+    }),
+    [],
+  )
+  assert.match(
+    validateAccountProfile({ ...shared, fileUploadConcurrency: 4 }).join(' '),
+    /File upload concurrency is invalid/,
+  )
+})
+
+test('validateAccountProfile explicitly rejects models, apiKeyEnv, empty keys and override id/input', () => {
+  assert.match(
+    validateAccountProfile({ models: [] }).join(' '),
+    /account listing/,
+  )
+  assert.match(
+    validateAccountProfile({ apiKeyEnv: 'DEEPSEEK_API_KEY' }).join(' '),
+    /apiKeyEnv is not configurable/,
+  )
+  const emptyKey = validateAccountProfile({ modelOverrides: { '  ': {} } })
+  assert.ok(emptyKey.some((message) => /non-empty model IDs/.test(message)))
+  const forbidden = validateAccountProfile({
+    modelOverrides: {
+      'deepseek-chat': { id: 'deepseek-chat', input: ['text'] },
+    },
+  })
+  assert.ok(forbidden.some((message) => /cannot set id/.test(message)))
+  assert.ok(forbidden.some((message) => /cannot set input/.test(message)))
+  assert.match(
+    validateAccountProfile({ modelOverrides: [] }).join(' '),
+    /must be an object/,
+  )
+})
+
+test('validates the Google thinkingConfig and requiresToolCallId compat fields', () => {
+  for (const thinkingConfig of ['level', 'budget']) {
+    assert.deepEqual(
+      validateProfile({
+        api: 'google-generative-ai',
+        compat: { thinkingConfig },
+      }),
+      [],
+    )
+  }
+  assert.deepEqual(
+    validateProfile({
+      api: 'google-generative-ai',
+      compat: { requiresToolCallId: true },
+    }),
+    [],
+  )
+  assert.deepEqual(
+    validateProfile({
+      api: 'google-generative-ai',
+      compat: { requiresToolCallId: false },
+    }),
+    [],
+  )
+  assert.match(
+    validateProfile({
+      api: 'google-generative-ai',
+      compat: { thinkingConfig: 'tokens' },
+    }).join(' '),
+    /thinkingConfig is invalid/,
+  )
+  assert.match(
+    validateProfile({
+      api: 'google-generative-ai',
+      compat: { requiresToolCallId: 'yes' },
+    }).join(' '),
+    /requiresToolCallId is invalid/,
   )
 })

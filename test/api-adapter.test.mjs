@@ -63,15 +63,15 @@ function createMockCtx(overrides = {}) {
   }
 }
 
-test('llm.providers joins declared configurable providers with registered routes', async () => {
+test('llm.providers returns the configurable directory with live active state', async () => {
   const ctx = createMockCtx()
   const api = createModelApi(ctx)
 
   const result = await api.llm.providers()
   assert.equal(result.ok, true)
 
-  const providers = result.value.providers
-  assert.equal(providers.length, 4)
+  const providers = result.value
+  assert.equal(providers.length, 2)
 
   // First: declared deepseek (active = true because it is in listProviders)
   const deepseek = providers.find((p) => p.provider === 'deepseek')
@@ -88,18 +88,16 @@ test('llm.providers joins declared configurable providers with registered routes
   assert.equal(customGate.active, false)
   assert.equal(customGate.declared, true)
 
-  // Third & Fourth: registered routes not in declared list (custom-extra, openai)
-  const customExtra = providers.find((p) => p.provider === 'custom-extra')
-  assert.ok(customExtra)
-  assert.equal(customExtra.displayName, 'Custom Extra')
-  assert.equal(customExtra.active, true)
-  assert.equal(customExtra.settingsNs, '')
-
-  const openai = providers.find((p) => p.provider === 'openai')
-  assert.ok(openai)
-  assert.equal(openai.displayName, 'OpenAI')
-  assert.equal(openai.active, true)
-  assert.equal(openai.settingsNs, '')
+  // Registered-only routes do not become ghost provider rows: the directory of
+  // configurable providers is the only source of providers the page renders.
+  assert.equal(
+    providers.find((p) => p.provider === 'custom-extra'),
+    undefined,
+  )
+  assert.equal(
+    providers.find((p) => p.provider === 'openai'),
+    undefined,
+  )
 })
 
 test('llm.providers propagates errors from remote methods', async () => {
@@ -154,9 +152,7 @@ test('llm.discoverModels extracts settingsNs and forwards discovery request', as
     apiKey: 'sk-test-key',
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(result.value, {
-    models: [{ id: 'qwen-turbo', name: 'Qwen Turbo' }],
-  })
+  assert.deepEqual(result.value, [{ id: 'qwen-turbo', name: 'Qwen Turbo' }])
 })
 
 test('the adapter exposes no settings transport of its own', () => {
@@ -191,7 +187,7 @@ test('llm.providers forwards the provider directory facts', async () => {
     },
   })
   const api = createModelApi(ctx)
-  const providers = (await api.llm.providers()).value.providers
+  const providers = (await api.llm.providers()).value
   assert.deepEqual(providers[0], {
     provider: 'anthropic',
     displayName: 'Anthropic',

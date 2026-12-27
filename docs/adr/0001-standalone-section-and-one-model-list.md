@@ -1,5 +1,7 @@
 # ADR-0001: A standalone settings section, and one model list instead of one per namespace
 
+Status: Superseded (DSH 0.4.0-rc.1 — migrated to the plugins.row.config component row inline config page, key @local/dsh-advanced-model-editor#model-advanced)
+
 - **Status:** accepted; partially superseded by [ADR-0002](./0002-nav-icon-via-the-settings-section-icon-slot.md)
 - **Date:** 2026-10-17
 - **Deciders:** plugin maintainer

@@ -1,15 +1,11 @@
 packages:
   - '.'
 
+autoInstallPeers: false
+
 minimumReleaseAgeExclude:
-  - '@deepseek-ai/cordis@4.2.0'
-  - '@deepseek-ai/cosmokit@1.10.0'
-  - '@deepseek-ai/dsh-api-remotes@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-client-locale@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-client-ui-primitives@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-client-ui-settings@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-client-ui-slots@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-deque@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-scope@0.3.0-rc.1'
-  - '@deepseek-ai/dsh-util-values@0.3.0-rc.1'
-  - '@deepseek-ai/schemastery@3.20.0'
+  - '@deepseek-ai/cordis@4.3.0'
+  - '@deepseek-ai/cosmokit@1.11.0'
+  - '@deepseek-ai/schemastery@3.21.0'
+  - '@deepseek-ai/dsh-*@0.4.0-rc.1'
+  - tsdown@0.23.13

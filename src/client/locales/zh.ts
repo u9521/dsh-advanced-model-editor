@@ -1,8 +1,13 @@
-export type LocaleDictionary = { [key: string]: string | LocaleDictionary }
+import type { en, LocaleShape } from './en.ts'
 
-export const zh: LocaleDictionary = {
+/**
+ * Simplified Chinese copy. Typed against the English dictionary's shape, so a
+ * key missing from either language is a compile error.
+ */
+export const zh: LocaleShape<typeof en> = {
   nav: '模型高级配置',
   title: '模型高级配置',
+  page: { summary: '编辑供应商路由、模型目录与协议兼容性开关' },
   refresh: '刷新 Provider 配置',
   addBuiltIn: '添加提供方',
   addCustom: '添加自定义提供方',
@@ -58,6 +63,74 @@ export const zh: LocaleDictionary = {
   apiKeyStatus: 'API 密钥（{status}）',
   configured: '已配置',
   unconfigured: '未配置',
+  summary: {
+    label: '配置概览',
+    providers: '提供商',
+    credentials: '已配置凭据',
+    models: '自定义模型',
+  },
+  override: {
+    inherited: '继承默认',
+    overridden: '已覆盖',
+    clear: '恢复默认',
+  },
+  changeBar: {
+    label: '未保存更改',
+    unsaved: '有 {count} 项未保存更改',
+    discard: '放弃',
+    save: '保存',
+    saving: '保存中…',
+  },
+  confirm: {
+    deleteTitle: '删除提供商？',
+    deleteDescription: '此操作将移除该提供商配置，且无法撤销。',
+    credentialHint:
+      '已存储的 API 密钥引用 {ref} 也将被清除。若其他提供商也使用该引用，其密钥同样会被移除。',
+    deleteAction: '删除提供商',
+    cancel: '取消',
+  },
+  toast: {
+    saved: '已保存配置',
+    providerDeleted: '已删除提供商',
+    providerAdded: '已添加提供商',
+    defaultsRestored: '已恢复默认模型列表',
+    saveFailed: '保存配置失败',
+    deleteFailed: '删除提供商失败',
+    addFailed: '添加提供商失败',
+    restoreFailed: '恢复默认模型列表失败',
+  },
+  error: {
+    title: '无法加载模型配置',
+    description: '无法读取提供商目录或设置。',
+    retry: '重试',
+  },
+  emptyState: {
+    title: '尚未配置模型提供商',
+    description: '添加内置提供商或自定义提供商以开始配置。',
+    action: '添加自定义提供商',
+  },
+  skeleton: {
+    label: '正在加载模型配置',
+  },
+  account: {
+    title: 'DeepSeek 账号',
+    description:
+      '使用已登录的 DeepSeek 账号。请求通过账号服务认证，而不是 API 密钥。',
+    authTitle: '账号认证',
+    authReadOnly:
+      '认证由 DeepSeek 账号登录管理。此路由不存储 API 密钥，也无法在此设置。',
+    authBadge: '账号登录',
+    catalogTitle: '账号模型目录',
+    catalogDescription:
+      '模型目录由账号 /models 列表提供。如需调整单个模型，请使用模型覆盖。',
+    modelOverridesDescription:
+      '模型覆盖以模型 ID 为键，叠加在账号列表与内置目录之上。条目不能设置 id 或 input。',
+    overrideKeyPlaceholder: '模型 ID',
+    overridesEmpty: '尚未添加模型覆盖',
+    addOverride: '添加模型覆盖',
+    removeOverride: '移除模型覆盖',
+    readOnly: '模型目录跟随账号列表，无法直接编辑。',
+  },
   field: {
     routeId: 'Provider ID',
     builtInProvider: '内置提供方',
@@ -150,7 +223,7 @@ export const zh: LocaleDictionary = {
     imageTargetBytes: '2M',
     requestImageBudgetCount: '20',
     requestImagePixelBudget: '4M',
-    requestImageMaxDimension: '2048',
+    requestImageMaxDimension: '2000',
     requestImageMaxBytes: '1M',
     maxRequestImages: '50',
     maxRequestImageBytes: '20M',
@@ -244,6 +317,13 @@ export const zh: LocaleDictionary = {
     thinkingDisabledReasoning: '禁用思考时推理档位只能为 off。',
     writeConflict: '配置已被其他编辑修改，已重新读取，请确认后重试。',
     json: '请输入合法的 JSON 对象。',
+    accountModels:
+      '账号路由的模型目录由账号列表提供；请移除 models 并改用 modelOverrides。',
+    accountApiKey: '账号路由通过 DeepSeek 账号认证，不能配置 apiKeyEnv。',
+    overrideIdForbidden: '模型覆盖条目以模型 ID 为键，不能设置 id。',
+    overrideInputForbidden:
+      '模型覆盖条目不能设置 input，请使用 inputModalities。',
+    overrideKey: '模型覆盖的键必须是非空模型 ID。',
   },
   action: {
     delete: '删除',
@@ -259,6 +339,14 @@ export const zh: LocaleDictionary = {
     createProvider: '添加自定义提供方',
     adding: '添加中…',
     addProvider: '添加提供方',
+    refresh: '刷新',
+    addBuiltIn: '添加内置提供商',
+    addCustom: '添加自定义提供商',
+    retry: '重试',
+    save: '保存',
+    discard: '放弃更改',
+    close: '关闭',
+    confirm: '确认',
   },
   credential: {
     label: 'API 密钥（{status}）',
@@ -275,6 +363,7 @@ export const zh: LocaleDictionary = {
     providerOnly: '删除将移除此 Provider 的配置。',
   },
   listing: {
+    title: '模型列表',
     following:
       '当前目录即内置目录，因此在官方端点上该路由会同时跟随服务的模型列表。',
     customized:
@@ -293,6 +382,12 @@ export const zh: LocaleDictionary = {
     models: '模型目录',
     vision: '视觉与文件',
     flowRetry: '流与重试',
+    official: 'DeepSeek 官方',
+    account: 'DeepSeek 账号',
+    builtIn: '内置提供商',
+    custom: '自定义提供商',
+    accountAuth: '账号认证',
+    accountCatalog: '账号模型目录',
   },
   option: {
     thinking: {
@@ -314,10 +409,23 @@ export const zh: LocaleDictionary = {
       auto: '自动',
     },
   },
-  provider: { label: 'Provider', custom: '自定义', builtIn: '内置' },
+  provider: {
+    label: 'Provider',
+    custom: '自定义',
+    builtIn: '内置',
+    active: '已启用',
+    inactive: '未启用',
+    configured: '已配置',
+    unconfigured: '未配置',
+    userAdded: '用户添加',
+  },
   custom: { title: '添加自定义提供方' },
   builtin: { title: '添加提供方' },
-  official: { title: 'DeepSeek 官方', fixed: '内置 · 不可删除' },
+  official: {
+    title: 'DeepSeek 官方',
+    fixed: '内置 · 不可删除',
+    description: '使用 API 密钥认证的内置 DeepSeek API 路由。',
+  },
   controls: {
     field: { override: '{label}：覆盖继承值' },
     select: { unset: '未设置', auto: '自动检测' },
@@ -374,6 +482,8 @@ export const zh: LocaleDictionary = {
       vllmPriorityPlaceholder: '例如 0（整数，越小优先级越高）',
       supportsStrictMode: '严格工具模式 (strict) 支持',
       supportsMaxOutputTokens: 'max_output_tokens 参数支持',
+      thinkingConfig: '思考配置',
+      requiresToolCallId: '工具调用必须携带 id',
       cacheControlFormat: 'Prompt Cache 标记格式',
       promptCacheKeyMode: 'prompt_cache_key 发送模式',
       supportsLongCacheRetention: '长期提示词缓存支持',
@@ -392,6 +502,10 @@ export const zh: LocaleDictionary = {
       chatTemplateArgs: 'Chat 模板参数',
       chatTemplateArgsPlaceholder:
         '{"thinking_budget": {"$var": "thinking.budget"}}',
+    },
+    thinkingConfig: {
+      level: '档位',
+      budget: 'Token 预算',
     },
     thinkingFormat: {
       openai: 'OpenAI',
@@ -435,6 +549,11 @@ export const zh: LocaleDictionary = {
     },
   },
   models: {
+    summary: '{count} 个模型',
+    summaryEmpty: '暂无模型',
+    empty: '尚未配置模型',
+    overridesEmpty: '尚未添加模型覆盖',
+    readonlyCatalog: '模型目录跟随账号列表。',
     field: {
       id: '模型 ID',
       name: '显示名称',
@@ -490,6 +609,11 @@ export const zh: LocaleDictionary = {
       remove: '移除模型',
       addOverride: '添加目录覆盖',
       add: '添加模型',
+      cloneTooltip: '复制模型',
+      removeTooltip: '删除模型',
+      expand: '展开模型列表',
+      collapse: '收起模型列表',
+      removeOverride: '移除模型覆盖',
     },
   },
 }

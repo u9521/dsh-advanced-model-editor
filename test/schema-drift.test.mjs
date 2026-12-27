@@ -1,6 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PROFILE_FIELDS, OFFICIAL_FIELDS } from '../src/client/constants.ts'
+import {
+  ACCOUNT_FIELDS,
+  GOOGLE_THINKING_CONFIGS,
+  OFFICIAL_FIELDS,
+  PROFILE_FIELDS,
+} from '../src/client/constants.ts'
 import {
   COMPAT_FIELDS,
   COMPAT_PROTOCOL_FIELDS,
@@ -78,6 +83,68 @@ function interfaceFields(text, name) {
   )
 }
 
+/**
+ * Read the top-level keys of the serialized schemastery object literal that
+ * follows one marker in a declaration file.
+ * @param text - declaration file text.
+ * @param marker - leading text that locates the object literal.
+ * @returns the declared field names, in declaration order.
+ */
+function schemaObjectFields(text, marker) {
+  const start = text.indexOf(marker)
+  if (start < 0) return []
+  const open = text.indexOf('{', start)
+  if (open < 0) return []
+  let depth = 0
+  let end = -1
+  for (let index = open; index < text.length; index += 1) {
+    if (text[index] === '{') depth += 1
+    else if (text[index] === '}') {
+      depth -= 1
+      if (depth === 0) {
+        end = index
+        break
+      }
+    }
+  }
+  if (end < 0) return []
+  return [...text.slice(open, end).matchAll(/^ {4}(\w+):/gm)].map(
+    (match) => match[1],
+  )
+}
+
+test('ACCOUNT_FIELDS matches the installed llm-deepseek-account section schema', (t) => {
+  const text = requireDsh(
+    t,
+    'dsh-llm-deepseek-account',
+    'lib/types/config.d.ts',
+  )
+  if (text === undefined) return
+  const declared = schemaObjectFields(
+    text,
+    'export declare const Config: z<Schemastery.ObjectS<NoInfer<{',
+  )
+  assert.equal(declared.length, 23, 'llm-deepseek-account Config parsed wrong')
+  assert.ok(
+    !ACCOUNT_FIELDS.includes('models'),
+    'ACCOUNT_FIELDS must not carry models',
+  )
+  assert.ok(
+    !ACCOUNT_FIELDS.includes('apiKeyEnv'),
+    'ACCOUNT_FIELDS must not carry apiKeyEnv',
+  )
+  for (const field of ['modelOverrides', 'modelsTimeoutMs', 'modelsMaxAgeMs'])
+    assert.ok(
+      ACCOUNT_FIELDS.includes(field),
+      `ACCOUNT_FIELDS must include ${field}`,
+    )
+  assert.deepEqual(
+    [...ACCOUNT_FIELDS].sort(),
+    [...declared].sort(),
+    `page field list drifted from llm-deepseek-account@${dshVersion('dsh-llm-deepseek-account')}`,
+  )
+})
+
 test('PROFILE_FIELDS matches the installed llm-pi-ai provider schema', (t) => {
   const text = requireDsh(t, 'dsh-llm-pi-ai', 'lib/types/config.d.ts')
   if (text === undefined) return
@@ -114,7 +181,9 @@ test('compat switch table matches the installed pi-ai offered fields', (t) => {
   const text = requireDsh(t, 'dsh-llm-pi-ai', 'lib/types/catalog.d.ts')
   if (text === undefined) return
   const offered = new Set(
-    [...text.matchAll(/readonly (\w+): "offer"/g)].map((match) => match[1]),
+    [...text.matchAll(/readonly (\w+): ['"]offer['"]/g)].map(
+      (match) => match[1],
+    ),
   )
   assert.ok(offered.size > 0, 'compat gates parsed empty')
   assert.deepEqual(
@@ -181,7 +250,7 @@ function runtimeProtocols(source) {
  * @returns the offered field names in declaration order.
  */
 function offeredIn(body) {
-  return [...body.matchAll(/(\w+): "offer"/g)].map((match) => match[1])
+  return [...body.matchAll(/(\w+): ['"]offer['"]/g)].map((match) => match[1])
 }
 
 /**
@@ -270,9 +339,9 @@ test('the compat table offers exactly what each protocol gate offers', (t) => {
     'could not read COMPAT_GATES from llm-pi-ai',
   )
   // Iterating the page's own protocol list is what makes an absent gate an
-  // assertion too: Gemini has no compat type in pi-ai at all, so its expected
-  // set is empty, and a page that offered it the completions switches would
-  // show controls whose writes the adapter then skips or refuses.
+  // assertion too: a page that offered the completions switches to a protocol
+  // whose gate withholds them would show controls whose writes the adapter then
+  // skips or refuses.
   // Set comparison, not list comparison: the page's per-protocol lists exist to
   // filter one table, whose own order is the schema's, so a protocol listing its
   // fields in a different order changes nothing a user sees.
@@ -285,4 +354,41 @@ test('the compat table offers exactly what each protocol gate offers', (t) => {
       `compat fields drifted for "${api}"`,
     )
   }
+})
+
+test('the Google compat gate and thinking configs match the installed pi-ai', (t) => {
+  const catalog = requireDsh(t, 'dsh-llm-pi-ai', 'lib/types/catalog.d.ts')
+  if (catalog === undefined) return
+  const gate = catalog.match(
+    /declare const GOOGLE_COMPAT_GATE: \{([\s\S]*?)\n\};/,
+  )
+  assert.ok(gate !== null, 'could not read GOOGLE_COMPAT_GATE from llm-pi-ai')
+  const gateFields = [
+    ...gate[1].matchAll(/readonly (\w+): ['"]offer['"]/g),
+  ].map((match) => match[1])
+  assert.deepEqual(gateFields, [
+    'supportsStrictMode',
+    'thinkingConfig',
+    'requiresToolCallId',
+  ])
+  assert.deepEqual(
+    compatFields('google-generative-ai').map((field) => field.key),
+    gateFields,
+  )
+  const thinkingConfig = COMPAT_FIELDS.find(
+    (field) => field.key === 'thinkingConfig',
+  )
+  assert.ok(thinkingConfig !== undefined)
+  assert.deepEqual(
+    [...(thinkingConfig.choices ?? [])],
+    [...GOOGLE_THINKING_CONFIGS],
+  )
+
+  const runtime = requireDsh(t, 'dsh-llm-pi-ai', 'lib/index.js')
+  if (runtime === undefined) return
+  assert.deepEqual(runtimeEnum(runtime, 'GOOGLE_THINKING_CONFIGS'), [
+    'level',
+    'budget',
+  ])
+  assert.deepEqual([...GOOGLE_THINKING_CONFIGS], ['level', 'budget'])
 })

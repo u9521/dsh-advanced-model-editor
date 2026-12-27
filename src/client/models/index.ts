@@ -1,3 +1,3 @@
-export * from './discovery-dialog.ts'
-export * from './model-list.ts'
-export * from './model-fields.ts'
+export * from './discovery-dialog.tsx'
+export * from './model-list.tsx'
+export * from './model-fields.tsx'

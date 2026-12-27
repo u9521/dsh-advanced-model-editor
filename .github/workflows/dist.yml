@@ -54,45 +54,23 @@ jobs:
           rm -rf .dist
           mkdir -p .dist/lib
 
-          # Copy minimal required runtime files (only index.js and client.js; no types or sourcemaps)
-          cp lib/index.js lib/client.js .dist/lib/
-          cp cordis.patch.yml LICENSE .dist/
+          # Copy minimal required runtime files (only the two artifacts and the
+          # client source map; no lib/types)
+          cp lib/index.js lib/client.js lib/client.js.map .dist/lib/
+          cp cordis.patch.yml LICENSE icon.svg README.md README.zh.md .dist/
 
           # Plugin display metadata: DSH reads locale/*.json for the localized
-          # name and description, and the manifest's icon field for the glyph.
-          # Without these the dist package installs with a bare technical name.
+          # name, description and detail document, and the manifest's icon field
+          # for the glyph. Without these the dist package installs with a bare
+          # technical name.
           cp -r locale .dist/locale
-          cp icon.svg .dist/icon.svg
 
-          # Generate minimal dist README and sanitized production package.json
+          # Generate sanitized production package.json. Manifest fields
+          # (manifestVersion, icon, engines.dsh, peerDependencies, dsh) are
+          # carried over from package.json verbatim.
           node -e '
             const fs = require("node:fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            const repo = process.env.GITHUB_REPO || "u9521/dsh-advanced-model-editor";
-
-            const readme = [
-              "# dsh-advanced-model-editor",
-              "",
-              "Pre-built distribution package for **dsh-advanced-model-editor** (Advanced Model Configuration plugin for DeepSeek Harness WebUI).",
-              "",
-              "For full documentation and source code, visit the GitHub repository:",
-              "",
-              `👉 **https://github.com/${repo}**`,
-              "",
-              "## Quick Install",
-              "",
-              "```sh",
-              `dsh plugin --profile web add github:${repo}#dist`,
-              "```",
-              "",
-              "Then restart web (`dsh web`) and hard-refresh your browser (Cmd+Shift+R).",
-              "",
-              "## License",
-              "",
-              "[MIT](LICENSE)",
-              "",
-            ].join("\n");
-            fs.writeFileSync(".dist/README.md", readme);
 
             const distPkg = {
               name: pkg.name,
@@ -101,7 +79,7 @@ jobs:
               description: pkg.description,
               license: pkg.license,
               main: "./lib/index.js",
-              files: ["lib", "locale", "icon.svg", "cordis.patch.yml", "README.md", "LICENSE"],
+              files: ["lib", "locale", "icon.svg", "cordis.patch.yml", "README.md", "README.zh.md", "LICENSE"],
               ...(pkg.icon === void 0 ? {} : { icon: pkg.icon }),
               engines: pkg.engines,
               peerDependencies: pkg.peerDependencies,
@@ -114,7 +92,6 @@ jobs:
                 "./cordis.patch.yml": "./cordis.patch.yml",
                 "./locale/*.json": "./locale/*.json",
                 "./icon": "./icon.svg",
-                "./icon.svg": "./icon.svg",
                 "./package.json": "./package.json",
               },
             };

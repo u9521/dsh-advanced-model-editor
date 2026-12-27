@@ -11,8 +11,16 @@ import type {
 
 export const SETTINGS_NS: string = 'llm-pi-ai'
 export const OFFICIAL_NS: string = 'llm-deepseek'
+export const ACCOUNT_NS: string = 'llm-deepseek-account'
 export const LOCALE_NS: string = '@local/dsh-advanced-model-editor'
 
+/**
+ * The protocol a route starts on when it names none. Declaration order in
+ * {@link PROTOCOLS} puts it first, matching the adapter's own table.
+ */
+export const DEFAULT_PROTOCOL: Protocol = 'openai-completions'
+
+/** Every field the llm-pi-ai provider profile schema declares. */
 export const PROFILE_FIELDS: string[] = [
   'apiKeyEnv',
   'displayName',
@@ -42,6 +50,7 @@ export const PROFILE_FIELDS: string[] = [
   'retryPolicy',
 ]
 
+/** Every field the llm-deepseek (API-key) section schema declares. */
 export const OFFICIAL_FIELDS: string[] = [
   'apiKeyEnv',
   'baseURL',
@@ -67,6 +76,39 @@ export const OFFICIAL_FIELDS: string[] = [
   'fileRefreshMarginSeconds',
   'fileQuotaCleanupBatch',
   'retryPolicy',
+]
+
+/**
+ * Every field the llm-deepseek-account section schema declares, in declaration
+ * order. The account route shares the DeepSeek Messages protocol fields with
+ * the official route but has no `models` (the account listing supplies the
+ * catalog) and no `apiKeyEnv` (authentication comes from the account service);
+ * it adds the listing timing and `modelOverrides` instead.
+ */
+export const ACCOUNT_FIELDS: string[] = [
+  'baseURL',
+  'thinking',
+  'reasoningEffort',
+  'maxTokens',
+  'defaultContextWindow',
+  'streamIdleTimeoutMs',
+  'maxRequestFilesBytes',
+  'maxInlineRequestImageBytes',
+  'maxImagesPerRequest',
+  'imageOffloadByteQuantum',
+  'inlineImageOffloadByteQuantum',
+  'imageOffloadCountQuantum',
+  'fileUploadConcurrency',
+  'fileUploadMaxRetries',
+  'fileUploadRetryDelayMs',
+  'filesApiTimeoutMs',
+  'fileExpiresAfterSeconds',
+  'fileRefreshMarginSeconds',
+  'fileQuotaCleanupBatch',
+  'retryPolicy',
+  'modelsTimeoutMs',
+  'modelsMaxAgeMs',
+  'modelOverrides',
 ]
 
 export const THINKING_LEVELS: ThinkingLevel[] = [
@@ -116,6 +158,9 @@ export const PROMPT_CACHE_KEY_MODES: PromptCacheKeyMode[] = [
   'disabled',
 ]
 
+/** The Gemini thinking controls a profile may name (0.4 `GOOGLE_THINKING_CONFIGS`). */
+export const GOOGLE_THINKING_CONFIGS: string[] = ['level', 'budget']
+
 // The compat field set lives in ./compat.ts, which also carries each field's
 // control kind. Keeping a second allow-list here is what let the editor fall
 // two fields behind the adapter it was supposed to offer.
@@ -163,9 +208,6 @@ export const TOOL_UPDATES: ToolUpdate[] = ['in-history', 'addition-only']
 // beside the codes because both describe the same shape, and read by the
 // control so a policy the user builds matches one the adapter would build.
 export const DEFAULT_MAX_RETRIES = 5
-export const DEFAULT_INITIAL_DELAY_MS = 500
-export const DEFAULT_MAX_DELAY_MS = 10000
-export const DEFAULT_JITTER_RATIO = 0.1
 
 export const DEFAULT_RETRYABLE_CODES: string[] = [
   'EMPTY_RESPONSE',

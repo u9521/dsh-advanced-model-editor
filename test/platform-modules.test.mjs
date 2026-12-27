@@ -6,17 +6,18 @@ import { PLATFORM_MODULES } from '../tsdown.config.mjs'
 import { dshFile, dshPackageDir, dshVersion, root } from './dsh-install.mjs'
 
 /**
- * The build's externals list is the module-table contract for DSH 0.3.0-rc.1.
+ * The build's externals list is the module-table contract for DSH 0.4.0-rc.1.
  *
- * `dsh-client-web` no longer exists in 0.3.0-rc.1. Instead, browser shared
- * modules come from three sources in the installed shell:
+ * The 0.4.0-rc.1 frozen seed is eight entries from two sources in the
+ * installed shell:
  *   1. `dsh-web-frontend` `staticModules` (`@deepseek-ai/cordis`, `zod`,
- *      `@deepseek-ai/dsh-client-store`),
+ *      `@deepseek-ai/dsh-client-store`), and
  *   2. `dsh-client-ui-react` `provides` (`react`, `react/jsx-runtime`,
- *      `react-dom`, `react-dom/client`, `@tanstack/react-virtual`), and
- *   3. `immediately: true` UI client packages mounted in
- *      `dsh-web-app/cordis.patch.yml` (where `<pkg>/client` resolves to
- *      `<pkg>` via `stripClientSuffix`).
+ *      `react-dom`, `react-dom/client`, `@tanstack/react-virtual`).
+ *
+ * The three dynamic platform packages 0.3.0-rc.1 also exposed
+ * (`dsh-client-ui-slots/client`, `dsh-client-ui-primitives/client`,
+ * `dsh-client-ui-dockkit/client`) are no longer part of the seed.
  */
 
 /**
@@ -305,13 +306,13 @@ function readOwnPackageJson() {
   return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 }
 
-test('PLATFORM_MODULES matches the installed DSH 0.3.0-rc.1 shell providers', (t) => {
+test('PLATFORM_MODULES matches the installed DSH 0.4.0-rc.1 shell providers', (t) => {
   const hasFrontend = dshPackageDir('dsh-web-frontend') !== undefined
   const hasUiReact = dshPackageDir('dsh-client-ui-react') !== undefined
   const hasWebApp = dshPackageDir('dsh-web-app') !== undefined
 
   if (!hasFrontend && !hasUiReact && !hasWebApp) {
-    t.skip('SKIPPED: no installed DSH 0.3.0-rc.1 shell packages found')
+    t.skip('SKIPPED: no installed DSH 0.4.0-rc.1 shell packages found')
     return
   }
 
@@ -361,46 +362,26 @@ test('PLATFORM_MODULES matches the installed DSH 0.3.0-rc.1 shell providers', (t
     [],
     'tsdown PLATFORM_MODULES is missing shell staticModules or dsh-client-ui-react provides',
   )
+  assert.equal(PLATFORM_MODULES.length, 8)
+  for (const removed of [
+    '@deepseek-ai/dsh-client-ui-slots/client',
+    '@deepseek-ai/dsh-client-ui-primitives/client',
+    '@deepseek-ai/dsh-client-ui-dockkit/client',
+  ])
+    assert.ok(
+      !PLATFORM_MODULES.includes(removed),
+      `${removed} is not a 0.4.0-rc.1 platform module`,
+    )
 })
 
-test('package.json dsh.client.external entries are valid and covered by PLATFORM_MODULES', () => {
+test('package.json declares no dsh.client.external and the frozen list is the whole contract', () => {
   const pkg = readOwnPackageJson()
-  const externals = pkg.dsh?.client?.external
-  assert.ok(
-    Array.isArray(externals),
-    'package.json dsh.client.external must be an array',
-  )
-
-  const seen = new Set()
-  for (const specifier of externals) {
-    assert.equal(
-      typeof specifier,
-      'string',
-      'every dsh.client.external entry must be a string',
-    )
-    assert.ok(
-      specifier.length > 0,
-      'dsh.client.external must not contain empty strings',
-    )
-    assert.ok(
-      !seen.has(specifier),
-      `duplicate entry in dsh.client.external: ${specifier}`,
-    )
-    seen.add(specifier)
-
-    assert.notEqual(
-      stripClientSuffix(specifier),
-      pkg.name,
-      `dsh.client.external must not reference own package: ${specifier}`,
-    )
-    assert.ok(
-      PLATFORM_MODULES.includes(specifier),
-      `dsh.client.external entry "${specifier}" is not covered by tsdown PLATFORM_MODULES`,
-    )
-  }
+  assert.equal(pkg.dsh?.client?.external, undefined)
+  assert.equal(pkg.engines.dsh, '^0.4.0-rc.1')
+  assert.equal(pkg.dsh?.manifestVersion, 1)
 })
 
-test('built lib/client.js only requires modules from PLATFORM_MODULES or declared externals', (t) => {
+test('built lib/client.js only requires modules from PLATFORM_MODULES', (t) => {
   const artifactPath = join(root, 'lib/client.js')
   if (!existsSync(artifactPath)) {
     t.skip('SKIPPED: lib/client.js is not built yet')
@@ -417,16 +398,12 @@ test('built lib/client.js only requires modules from PLATFORM_MODULES or declare
   )
   assert.ok(requested.size > 0, 'bundle requires nothing at all')
 
-  const pkg = readOwnPackageJson()
-  const declaredExternals = Array.isArray(pkg.dsh?.client?.external)
-    ? pkg.dsh.client.external
-    : []
-  const allowed = new Set([...PLATFORM_MODULES, ...declaredExternals])
+  const allowed = new Set(PLATFORM_MODULES)
 
   const unknown = [...requested].filter((specifier) => !allowed.has(specifier))
   assert.deepEqual(
     unknown,
     [],
-    'bundle requires a module outside PLATFORM_MODULES and dsh.client.external',
+    'bundle requires a module outside PLATFORM_MODULES',
   )
 })

@@ -10,7 +10,15 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
  * @returns every candidate `node_modules` directory, most specific first.
  */
 function candidateRoots() {
-  const roots = [join(root, 'node_modules')]
+  const roots = []
+  // An explicit install root (or its node_modules) always wins so the suite can
+  // be pointed at a checkout other than the CLI's own install.
+  const override = process.env.DSH_INSTALL_DIR
+  if (typeof override === 'string' && override.length > 0) {
+    roots.push(override)
+    roots.push(join(override, 'node_modules'))
+  }
+  roots.push(join(root, 'node_modules'))
   // The CLI global install: bun puts it under ~/.bun/install/global, npm and
   // pnpm under their own prefixes. All expose the same `@deepseek-ai/<pkg>`
   // layout.
@@ -18,7 +26,9 @@ function candidateRoots() {
   if (typeof home === 'string' && home.length > 0) {
     roots.push(join(home, '.bun/install/global/node_modules'))
     roots.push(join(home, '.local/share/pnpm/global/5/node_modules'))
+    roots.push(join(home, '.npm-global/lib/node_modules'))
   }
+  roots.push('/usr/local/lib/node_modules')
   return roots
 }
 

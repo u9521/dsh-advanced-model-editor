@@ -12,19 +12,22 @@
  * Nothing may be bundled that the shell's frozen module table cannot answer,
  * which is why the externals list below is the whole contract in one place.
  *
+ * Styles are injected at runtime from a plugin `ctx.effect`, so no stylesheet
+ * metadata is emitted in the loader handoff.
+ *
  * The browser entry is the TypeScript source rather than the tsc output:
  * `scripts/build.mjs` still runs `tsc` first to type-check and emit `lib/types`,
  * but the bundle does not need that intermediate mapping.
  */
+import { isBuiltin } from 'node:module'
 import { defineConfig } from 'tsdown'
-import { CSS } from './src/client/styles.ts'
 
 /** Plugin id: the module-table key, stamped into the loader handoff. */
 const ID = '@local/dsh-advanced-model-editor'
 
 /**
  * Platform modules the shell shares into the frozen module table (DSH
- * 0.3.0-rc.1). Each stays an external `require`; everything else is bundled.
+ * 0.4.0-rc.1). Each stays an external `require`; everything else is bundled.
  *
  * `test/platform-modules.test.mjs` compares this list with the installed
  * shell's own declaration, so an upgrade that adds or drops a seed module
@@ -40,12 +43,16 @@ export const PLATFORM_MODULES = [
   'zod',
   '@tanstack/react-virtual',
   '@deepseek-ai/dsh-client-store',
-  '@deepseek-ai/dsh-client-ui-slots/client',
-  '@deepseek-ai/dsh-client-ui-primitives/client',
-  '@deepseek-ai/dsh-client-ui-dockkit/client',
 ]
 
 const isPlatformModule = (specifier) => PLATFORM_MODULES.includes(specifier)
+const isDshPackage = (specifier) => specifier.startsWith('@deepseek-ai/')
+
+/** Host-provided peers kept external in the node artifact. */
+const HOST_PEERS = ['zod']
+const isHostPeer = (specifier) =>
+  HOST_PEERS.includes(specifier) ||
+  HOST_PEERS.some((peer) => specifier.startsWith(`${peer}/`))
 
 export default defineConfig([
   {
@@ -60,13 +67,24 @@ export default defineConfig([
     // The client half writes into the same directory; a default clean would
     // delete whichever half was emitted first.
     clean: false,
+    deps: {
+      neverBundle: (specifier) =>
+        isDshPackage(specifier) || isHostPeer(specifier),
+      alwaysBundle: (specifier) =>
+        !isBuiltin(specifier) &&
+        !isDshPackage(specifier) &&
+        !isHostPeer(specifier),
+    },
   },
   {
     name: `${ID}/client`,
     entry: { client: 'src/client/index.ts' },
     outDir: 'lib',
     format: 'cjs',
+    // CJS always targets Node; ask for the browser build explicitly so the
+    // tsdown platform warning stays quiet without changing the emitted code.
     platform: 'browser',
+    inputOptions: { platform: 'browser' },
     target: 'es2024',
     dts: false,
     sourcemap: true,
@@ -83,8 +101,7 @@ export default defineConfig([
         // instead. Type-only imports are erased and never reach this gate.
         name: 'dsh-client-bundle-purity',
         resolveId(source) {
-          if (!source.startsWith('@deepseek-ai/')) return null
-          if (isPlatformModule(source)) return null
+          if (!isDshPackage(source) || isPlatformModule(source)) return null
           throw new Error(
             `client bundle purity: "${source}" is not a platform module — ` +
               'cross-plugin value imports are forbidden; collaborate through cordis services ' +
@@ -95,8 +112,9 @@ export default defineConfig([
     ],
     outputOptions: {
       entryFileNames: 'client.js',
+      sourcemapExcludeSources: false,
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(ID)}, factory: (require) => {`,
-      footer: `return module.exports; }, meta: () => ({ stylesheets: { 'src/client/styles.ts': { text: () => ${JSON.stringify(CSS)} } } }) });`,
+      footer: 'return module.exports; } });',
       intro: 'var module = { exports: {} }; var exports = module.exports;',
     },
   },

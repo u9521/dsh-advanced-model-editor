@@ -16,47 +16,47 @@
     "README.zh.md",
     "LICENSE"
   ],
-  "icon": "./icon.svg",
+  "icon": "icon.svg",
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-client-ui-primitives": "^0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "^0.3.0-rc.1"
+    "@deepseek-ai/dsh": "^0.4.0-rc.1"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-client-ui-primitives": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-ui-slots": {
+    "@deepseek-ai/dsh": {
       "optional": true
     }
   },
   "dsh": {
+    "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
       "inject": [
-        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-modules",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-api-remotes"
       ],
-      "platform": "web",
-      "external": [
-        "@deepseek-ai/dsh-client-ui-primitives/client"
-      ]
+      "platform": "web"
     }
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
     "test": "pnpm run build && node --test test/*.test.mjs",
-    "fmt": "prettier --write \"src/**/*.ts\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\"",
-    "fmt:check": "prettier --check \"src/**/*.ts\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\"",
-    "lint": "eslint src/ test/ scripts/ && node scripts/build.mjs --check && prettier --check \"src/**/*.ts\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\"",
-    "lint:fix": "eslint src/ test/ scripts/ --fix && prettier --write \"src/**/*.ts\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\""
+    "fmt": "prettier --write \"src/**/*.{ts,tsx}\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\"",
+    "fmt:check": "prettier --check \"src/**/*.{ts,tsx}\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\"",
+    "lint": "eslint src/ test/ scripts/ && node scripts/build.mjs --check && prettier --check \"src/**/*.{ts,tsx}\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\"",
+    "lint:fix": "eslint src/ test/ scripts/ --fix && prettier --write \"src/**/*.{ts,tsx}\" \"test/**/*.mjs\" \"scripts/*.mjs\" \"*.mjs\" \"*.js\" \"*.json\" \"*.yml\""
   },
   "keywords": [
     "dsh-plugin",
@@ -65,20 +65,25 @@
     "settings"
   ],
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-api-remotes": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-modules": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-context-menu": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
     "@eslint/js": "^9.39.5",
-    "@types/node": "^24.0.0",
-    "@types/react": "^19.3.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "globals": "^17.13.0",
-    "prettier": "^3.9.6",
+    "prettier": "^3.10.3",
     "react": "^19.3.1",
-    "tsdown": "^0.22.14",
+    "tsdown": "^0.23.13",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.2"
   },
@@ -91,7 +96,6 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
-    "./icon.svg": "./icon.svg",
     "./package.json": "./package.json"
   }
 }

@@ -1,13 +1,14 @@
-import { tr } from './i18n.ts'
+import { translateEnglish, type Translator } from './locales/index.ts'
 import type { ConfigForm } from './settings.ts'
 import { writeOps } from './settings.ts'
-import type {
-  ModelApi,
-  ProviderProfile,
-  SettingsPathOp,
-  SettingsNamespaceView,
-} from './types.ts'
-import { clone, equal, owns, responseMessage } from './utils.ts'
+import type { JsonValue, ModelApi, SettingsPathOp } from './types.ts'
+import {
+  clone,
+  equal,
+  owns,
+  remoteErrorMessage,
+  responseMessage,
+} from './utils.ts'
 
 /**
  * What a commit produced, as the caller has to show it.
@@ -72,7 +73,7 @@ export async function commit(request: CommitRequest): Promise<CommitOutcome> {
       if (!response.ok)
         return {
           kind: 'credential-failed',
-          message: response.error.message,
+          message: remoteErrorMessage(response.error),
         }
     } catch (error) {
       return { kind: 'credential-failed', message: responseMessage(error) }
@@ -118,7 +119,10 @@ export async function removeProfile(
         ref: request.credentialRef,
       })
       if (!response.ok)
-        return { kind: 'failed', message: response.error.message }
+        return {
+          kind: 'failed',
+          message: remoteErrorMessage(response.error),
+        }
     } catch (error) {
       return { kind: 'failed', message: responseMessage(error) }
     }
@@ -138,31 +142,16 @@ export async function removeProfile(
 /**
  * The message a caller shows for one outcome, or undefined when it succeeded.
  * @param outcome - what {@link commit} or {@link removeProfile} returned.
+ * @param t - translator for the active language; defaults to English.
  * @returns the localized failure text.
  */
-export function outcomeMessage(outcome: CommitOutcome): string | undefined {
+export function outcomeMessage(
+  outcome: CommitOutcome,
+  t: Translator = translateEnglish,
+): string | undefined {
   if (outcome.kind === 'written') return undefined
-  if (outcome.kind === 'conflict') return tr('validation.writeConflict')
+  if (outcome.kind === 'conflict') return t('validation.writeConflict')
   return outcome.message
-}
-
-/**
- * Project a draft onto the fields a route may write, so the object that is
- * validated is the object the ops were built from.
- *
- * The old save path rebuilt this projection separately from the ops, which is
- * how a profile could pass validation while the write carried a different set.
- * @param draft - the drafted profile.
- * @param keep - whether a field belongs in the write.
- * @returns the projected profile.
- */
-export function projectProfile(
-  draft: ProviderProfile,
-  keep: (field: string) => boolean,
-): ProviderProfile {
-  return Object.fromEntries(
-    Object.entries(draft).filter(([field]) => keep(field)),
-  ) as ProviderProfile
 }
 
 /**
@@ -175,20 +164,25 @@ export function projectProfile(
  * @param draft - the subtree as edited.
  * @returns ordered path operations; empty when nothing changed.
  */
-export function diffProfile(
+export function diffProfile<T extends object>(
   path: readonly string[],
   baseline: unknown,
-  draft: ProviderProfile,
+  draft: T,
 ): SettingsPathOp[] {
   const previous = isRecord(baseline) ? baseline : {}
+  const current = draft as Record<string, unknown>
   const ops: SettingsPathOp[] = []
-  for (const [field, value] of Object.entries(draft)) {
+  for (const [field, value] of Object.entries(current)) {
     if (value === undefined) continue
     if (!owns(previous, field) || !equal(previous[field], value))
-      ops.push({ op: 'set', path: [...path, field], value: clone(value) })
+      ops.push({
+        op: 'set',
+        path: [...path, field],
+        value: clone(value) as JsonValue,
+      })
   }
   for (const field of Object.keys(previous))
-    if (!owns(draft, field) || draft[field] === undefined)
+    if (!owns(current, field) || current[field] === undefined)
       ops.push({ op: 'unset', path: [...path, field] })
   return ops
 }
@@ -200,22 +194,4 @@ export function diffProfile(
  */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-/**
- * The profile a route will serve once inheritance resolves, for display.
- * @param namespace - the namespace view carrying the resolved value.
- * @param path - path of the profile inside the namespace.
- * @returns the resolved subtree, or an empty profile.
- */
-export function resolvedProfile(
-  namespace: SettingsNamespaceView | undefined,
-  path: readonly string[],
-): ProviderProfile {
-  let current: unknown = namespace?.value
-  for (const part of path) {
-    if (!isRecord(current)) return {}
-    current = current[part]
-  }
-  return isRecord(current) ? (current as ProviderProfile) : {}
 }

@@ -1,3 +1,4 @@
+import type { SettingsSchemaService } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { protocolChoices, reasoningLevelChoices } from './choices.ts'
 import { compatFields } from './compat.ts'
 import {
@@ -13,15 +14,41 @@ import {
   TOOL_UPDATES,
   TRANSPORTS,
 } from './constants.ts'
+import { translateEnglish, type Translator } from './locales/index.ts'
 import type {
   BudgetLevel,
   CacheRetention,
+  Modality,
   SettingsNamespaceView,
   ToolUpdate,
   Transport,
 } from './types.ts'
-import { tr } from './i18n.ts'
 import { isObject, owns } from './utils.ts'
+
+const CREDENTIAL_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * Options shared by the profile validators.
+ *
+ * `schema` + `view` let `validateProfile` / `validateModel` judge protocol and
+ * reasoning-level choices against the namespace's runtime schema (the single
+ * source of truth — no compiled-in fallback list). The official and account
+ * validators use fixed protocol vocabularies of their own; they accept the same
+ * options for a uniform call shape. `t` selects the message language; without
+ * it the English dictionary is used.
+ */
+export interface ValidationOptions {
+  schema?: SettingsSchemaService
+  view?: SettingsNamespaceView
+  t?: Translator
+}
+
+export interface ModelValidationOptions extends ValidationOptions {
+  /** Whether the entry must carry a non-empty `id`. Defaults to true. */
+  requireId?: boolean
+  /** Wire protocol whose compat and reasoning rules apply. */
+  api?: string
+}
 
 function numberError(
   value: unknown,
@@ -30,6 +57,7 @@ function numberError(
   min: number,
   max: number,
   integer: boolean,
+  t: Translator,
 ): void {
   if (
     typeof value !== 'number' ||
@@ -38,7 +66,19 @@ function numberError(
     value > max ||
     (integer && !Number.isInteger(value))
   )
-    errors.push(tr('validation.number', { field: tr(key) }))
+    errors.push(t('validation.number', { field: t(key) }))
+}
+
+function validateApiKeyEnv(
+  profile: Record<string, unknown>,
+  errors: string[],
+  t: Translator,
+): void {
+  if (
+    owns(profile, 'apiKeyEnv') &&
+    !CREDENTIAL_REF_PATTERN.test(String(profile.apiKeyEnv))
+  )
+    errors.push(t('validation.credentialRef'))
 }
 
 /**
@@ -52,15 +92,17 @@ function numberError(
  * @param path - field label used in the messages.
  * @param errors - collected failures.
  * @param api - the route's wire protocol; unset takes the adapter's default.
+ * @param t - translator for the returned messages.
  */
 export function validateCompat(
   value: unknown,
   path: string,
   errors: string[],
   api?: string,
+  t: Translator = translateEnglish,
 ): void {
   if (!isObject(value)) {
-    errors.push(tr('validation.object', { field: path }))
+    errors.push(t('validation.object', { field: path }))
     return
   }
   const fields = compatFields(api)
@@ -70,10 +112,10 @@ export function validateCompat(
     const label = `${path}.${field.key}`
     if (field.kind === 'boolean') {
       if (typeof entry !== 'boolean')
-        errors.push(tr('validation.invalid', { field: label }))
+        errors.push(t('validation.invalid', { field: label }))
     } else if (field.kind === 'enum') {
       if (!(field.choices ?? []).includes(String(entry)))
-        errors.push(tr('validation.invalid', { field: label }))
+        errors.push(t('validation.invalid', { field: label }))
     } else if (field.kind === 'integer') {
       numberError(
         entry,
@@ -82,9 +124,10 @@ export function validateCompat(
         -Number.MAX_SAFE_INTEGER,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
     } else if (!isObject(entry)) {
-      errors.push(tr('validation.object', { field: label }))
+      errors.push(t('validation.object', { field: label }))
     }
   }
   const allowedKeys = new Set(fields.map((field) => field.key))
@@ -94,7 +137,7 @@ export function validateCompat(
     value.supportsMidConvoToolChanges === true &&
     value.supportsMidConvoSystemMessages === false
   ) {
-    errors.push(tr('validation.midConvoToolsRequireSystemMessages'))
+    errors.push(t('validation.midConvoToolsRequireSystemMessages'))
   }
   // A key the route's protocol does not offer is dropped by the save path's
   // filter (`filterCompatForProtocol`), which owns that rule. Rejecting it here
@@ -105,41 +148,43 @@ export function validateCompat(
 /**
  * Validate one `reasoningEfforts` map.
  *
- * The schema's own rules apply everywhere: levels come from the adapter's
- * escalation list, every level but `off` needs a wire value, and `off` may
- * leave it empty because absence is how "send nothing" travels. A protocol that
- * accepts fewer levels narrows this further — see
+ * The schema's own rules apply everywhere: levels come from the namespace
+ * schema when supplied, every level but `off` needs a wire value, and `off`
+ * may leave it empty because absence is how "send nothing" travels. A protocol
+ * that accepts fewer levels narrows this further — see
  * {@link validateProtocolReasoningEfforts} — which is a rule the schema cannot
  * state because it is one protocol's implementation detail.
  * @param value - the drafted efforts, `false`, or a non-map.
  * @param path - field label used in the messages.
  * @param errors - collected failures.
+ * @param levels - the schema's accepted levels; omitted skips membership.
+ * @param t - translator for the returned messages.
  */
 export function validateReasoningEfforts(
   value: unknown,
   path: string,
   errors: string[],
-  namespace?: SettingsNamespaceView,
+  levels?: readonly string[],
+  t: Translator = translateEnglish,
 ): void {
   if (value === false) return
   if (!isObject(value) || Object.keys(value).length === 0) {
-    errors.push(tr('validation.efforts'))
+    errors.push(t('validation.efforts'))
     return
   }
-  const allowedLevels = reasoningLevelChoices(namespace)
   for (const [level, wire] of Object.entries(value)) {
-    if (!allowedLevels.includes(level))
-      errors.push(tr('validation.invalid', { field: `${path}.${level}` }))
+    if (levels !== undefined && !levels.includes(level))
+      errors.push(t('validation.invalid', { field: `${path}.${level}` }))
     if (level === 'off') {
       if (wire !== null && typeof wire !== 'string')
-        errors.push(tr('validation.invalid', { field: `${path}.off` }))
+        errors.push(t('validation.invalid', { field: `${path}.off` }))
     } else if (typeof wire !== 'string' || wire.trim().length === 0)
-      errors.push(tr('validation.invalid', { field: `${path}.${level}` }))
+      errors.push(t('validation.invalid', { field: `${path}.${level}` }))
   }
   // A map holding only `off` declares no thinking level at all: the adapter
   // reads it as "reasoning is on, but nothing it can send", and refuses it.
   if (!Object.keys(value).some((level) => level !== 'off'))
-    errors.push(tr('validation.effortsNeedsLevel'))
+    errors.push(t('validation.effortsNeedsLevel'))
 }
 
 /**
@@ -154,12 +199,14 @@ export function validateReasoningEfforts(
  * @param path - field label used in the messages.
  * @param errors - collected failures.
  * @param api - the route's wire protocol; only Gemini narrows anything.
+ * @param t - translator for the returned messages.
  */
 export function validateProtocolReasoningEfforts(
   value: unknown,
   path: string,
   errors: string[],
   api: string | undefined,
+  t: Translator = translateEnglish,
 ): void {
   if (api !== GEMINI_PROTOCOL || value === false || !isObject(value)) return
   const levels = GEMINI_REASONING_LEVELS as string[]
@@ -167,7 +214,7 @@ export function validateProtocolReasoningEfforts(
     // An unrecognized level is one mistake, so it is reported once: the
     // value check below would only restate it in this protocol's vocabulary.
     if (!levels.includes(level)) {
-      errors.push(tr('validation.geminiLevel', { level }))
+      errors.push(t('validation.geminiLevel', { level }))
       continue
     }
     // The implementation resolves the level through the model's
@@ -175,24 +222,31 @@ export function validateProtocolReasoningEfforts(
     // names, so a value landing on one of them is legal: an alias spelled
     // HIGH names the same level, not a different one.
     if (typeof wire !== 'string' || !levels.includes(wire.toLowerCase()))
-      errors.push(tr('validation.geminiValue', { level }))
+      errors.push(t('validation.geminiValue', { level }))
   }
 }
 
+/**
+ * Validate one pi-ai model entry.
+ * @param model - the drafted model entry.
+ * @param path - field label used in the messages.
+ * @param options - id requirement, route protocol, schema-derived levels, translator.
+ * @returns the localized failures; empty when valid.
+ */
 export function validateModel(
   model: unknown,
   path: string,
-  requireId: boolean = true,
-  api?: string,
-  namespace?: SettingsNamespaceView,
+  options: ModelValidationOptions = {},
 ): string[] {
+  const t = options.t ?? translateEnglish
   const errors: string[] = []
-  if (!isObject(model)) return [tr('validation.object', { field: path })]
+  if (!isObject(model)) return [t('validation.object', { field: path })]
+  const requireId = options.requireId ?? true
   if (
     requireId &&
     (typeof model.id !== 'string' || model.id.trim().length === 0)
   )
-    errors.push(tr('validation.modelId', { index: path }))
+    errors.push(t('validation.modelId', { index: path }))
   for (const field of ['contextWindow', 'maxTokens'])
     if (owns(model, field))
       numberError(
@@ -202,39 +256,50 @@ export function validateModel(
         1,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
   if (
     owns(model, 'input') &&
     (!Array.isArray(model.input) ||
-      model.input.some((item) => !MODALITIES.includes(item)))
+      model.input.some((item) => !MODALITIES.includes(item as Modality)))
   )
-    errors.push(tr('validation.modalities'))
+    errors.push(t('validation.modalities'))
   if (owns(model, 'reasoningEfforts')) {
+    const choices =
+      options.schema !== undefined && options.view !== undefined
+        ? reasoningLevelChoices(options.schema, options.view)
+        : []
+    const levels = choices.length > 0 ? choices : undefined
     validateReasoningEfforts(
       model.reasoningEfforts,
       `${path}.reasoningEfforts`,
       errors,
-      namespace,
+      levels,
+      t,
     )
     validateProtocolReasoningEfforts(
       model.reasoningEfforts,
       `${path}.reasoningEfforts`,
       errors,
-      api,
+      options.api,
+      t,
     )
   }
   if (owns(model, 'compat'))
-    validateCompat(model.compat, `${path}.compat`, errors, api)
+    validateCompat(model.compat, `${path}.compat`, errors, options.api, t)
   return errors
 }
 
-export function validateRetryPolicy(value: unknown): string[] {
+export function validateRetryPolicy(
+  value: unknown,
+  t: Translator = translateEnglish,
+): string[] {
   const errors: string[] = []
   if (!isObject(value) || (value.mode !== 'normal' && value.mode !== 'always'))
-    return [tr('validation.retry')]
+    return [t('validation.retry')]
   // `backoff` is optional upstream; a present one must be an object.
   if (value.backoff !== undefined && !isObject(value.backoff))
-    return [tr('validation.retry')]
+    return [t('validation.retry')]
   const backoff = isObject(value.backoff) ? value.backoff : {}
   for (const [field, min, max] of [
     ['initialDelayMs', Number.MIN_VALUE, MAX_TIMER_DELAY_MS],
@@ -242,14 +307,14 @@ export function validateRetryPolicy(value: unknown): string[] {
     ['jitterRatio', 0, 1],
   ] as Array<[string, number, number]>) {
     if (owns(backoff, field))
-      numberError(backoff[field], `field.${field}`, errors, min, max, false)
+      numberError(backoff[field], `field.${field}`, errors, min, max, false, t)
   }
   if (
     owns(backoff, 'initialDelayMs') &&
     owns(backoff, 'maxDelayMs') &&
     Number(backoff.initialDelayMs) > Number(backoff.maxDelayMs)
   )
-    errors.push(tr('validation.backoffOrder'))
+    errors.push(t('validation.backoffOrder'))
   if (value.mode === 'normal') {
     if (owns(value, 'maxRetries'))
       numberError(
@@ -259,6 +324,7 @@ export function validateRetryPolicy(value: unknown): string[] {
         0,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
     if (
       owns(value, 'retryableCodes') &&
@@ -269,7 +335,7 @@ export function validateRetryPolicy(value: unknown): string[] {
         ) ||
         new Set(value.retryableCodes).size !== value.retryableCodes.length)
     )
-      errors.push(tr('validation.retryCodes'))
+      errors.push(t('validation.retryCodes'))
   }
   return errors
 }
@@ -277,39 +343,54 @@ export function validateRetryPolicy(value: unknown): string[] {
 /**
  * Validate one pi-ai provider profile before a write.
  *
- * `apiKeyEnv` stays optional by design: the provider directory reports the authentication a
- * route performs without a credential reference (`nativeAuth`), so a keyless
- * route is a complete configuration, not an unfinished one. Only a reference
- * that IS present must be a legal environment-variable name.
+ * `apiKeyEnv` stays optional by design: the provider directory reports the
+ * authentication a route performs without a credential reference
+ * (`nativeAuth`), so a keyless route is a complete configuration, not an
+ * unfinished one. Only a reference that IS present must be a legal
+ * environment-variable name. Pass `{ schema, view }` so the protocol and
+ * reasoning-level choices are judged against the namespace schema.
  * @param profile - the profile about to be written.
+ * @param options - schema/view for choice checks and translator for messages.
  * @returns the localized failures; empty when the profile may be saved.
  */
 export function validateProfile(
   profile: unknown,
-  namespace?: SettingsNamespaceView,
+  options: ValidationOptions = {},
 ): string[] {
+  const t = options.t ?? translateEnglish
   const errors: string[] = []
   if (!isObject(profile))
-    return [tr('validation.object', { field: tr('provider.label') })]
+    return [t('validation.object', { field: t('provider.label') })]
   /** The drafted protocol: `compat` is judged against the route that will run it. */
   const api = typeof profile.api === 'string' ? profile.api : undefined
-  if (
-    owns(profile, 'apiKeyEnv') &&
-    !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(profile.apiKeyEnv))
-  )
-    errors.push(tr('validation.credentialRef'))
+  // Empty derivations mean the schema is not available yet (or declares no
+  // such node), not "no choice is legal": skip the membership checks and let
+  // the Host schema judge the write.
+  const protocolList =
+    options.schema !== undefined && options.view !== undefined
+      ? protocolChoices(options.schema, options.view)
+      : []
+  const protocols = protocolList.length > 0 ? protocolList : undefined
+  const levelList =
+    options.schema !== undefined && options.view !== undefined
+      ? reasoningLevelChoices(options.schema, options.view)
+      : []
+  const levels = levelList.length > 0 ? levelList : undefined
+  validateApiKeyEnv(profile, errors, t)
   for (const field of ['displayName', 'baseURL'])
     if (
       owns(profile, field) &&
-      (typeof profile[field] !== 'string' || profile[field].trim().length === 0)
+      (typeof profile[field] !== 'string' ||
+        (profile[field] as string).trim().length === 0)
     )
-      errors.push(tr('validation.invalid', { field: tr(`field.${field}`) }))
+      errors.push(t('validation.invalid', { field: t(`field.${field}`) }))
   if (
     owns(profile, 'api') &&
     (typeof profile.api !== 'string' ||
-      !protocolChoices(namespace).includes(profile.api))
+      profile.api.trim().length === 0 ||
+      (protocols !== undefined && !protocols.includes(profile.api)))
   )
-    errors.push(tr('validation.protocol'))
+    errors.push(t('validation.protocol'))
   for (const field of ['defaultContextWindow', 'defaultMaxTokens'])
     if (owns(profile, field))
       numberError(
@@ -319,14 +400,17 @@ export function validateProfile(
         1,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
   if (
     owns(profile, 'defaultInput') &&
     (!Array.isArray(profile.defaultInput) ||
       profile.defaultInput.length === 0 ||
-      profile.defaultInput.some((item) => !MODALITIES.includes(item)))
+      profile.defaultInput.some(
+        (item) => !MODALITIES.includes(item as Modality),
+      ))
   )
-    errors.push(tr('validation.modalitiesRequired'))
+    errors.push(t('validation.modalitiesRequired'))
   if (
     owns(profile, 'headers') &&
     (!isObject(profile.headers) ||
@@ -334,20 +418,21 @@ export function validateProfile(
         ([key, value]) => key.trim().length === 0 || typeof value !== 'string',
       ))
   )
-    errors.push(tr('validation.headers'))
-  if (
-    owns(profile, 'reasoning') &&
-    (typeof profile.reasoning !== 'string' ||
-      !reasoningLevelChoices(namespace).includes(profile.reasoning))
-  )
-    errors.push(tr('validation.reasoning'))
+    errors.push(t('validation.headers'))
+  if (owns(profile, 'reasoning')) {
+    if (
+      typeof profile.reasoning !== 'string' ||
+      profile.reasoning.trim().length === 0 ||
+      (levels !== undefined && !levels.includes(profile.reasoning))
+    )
+      errors.push(t('validation.reasoning'))
+  }
   if (owns(profile, 'thinkingBudgets')) {
-    if (!isObject(profile.thinkingBudgets))
-      errors.push(tr('validation.budgets'))
+    if (!isObject(profile.thinkingBudgets)) errors.push(t('validation.budgets'))
     else
       for (const [level, value] of Object.entries(profile.thinkingBudgets)) {
         if (!BUDGET_LEVELS.includes(level as BudgetLevel))
-          errors.push(tr('validation.budgetLevel', { level }))
+          errors.push(t('validation.budgetLevel', { level }))
         else
           numberError(
             value,
@@ -356,6 +441,7 @@ export function validateProfile(
             0,
             Number.MAX_SAFE_INTEGER,
             true,
+            t,
           )
       }
   }
@@ -363,12 +449,12 @@ export function validateProfile(
     owns(profile, 'cacheRetention') &&
     !CACHE_RETENTIONS.includes(profile.cacheRetention as CacheRetention)
   )
-    errors.push(tr('validation.cacheRetention'))
+    errors.push(t('validation.cacheRetention'))
   if (
     owns(profile, 'transport') &&
     !TRANSPORTS.includes(profile.transport as Transport)
   )
-    errors.push(tr('validation.transport'))
+    errors.push(t('validation.transport'))
   for (const field of ['timeoutMs', 'websocketConnectTimeoutMs'])
     if (owns(profile, field))
       numberError(
@@ -378,6 +464,7 @@ export function validateProfile(
         0,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
   if (owns(profile, 'streamIdleTimeoutMs'))
     numberError(
@@ -387,6 +474,7 @@ export function validateProfile(
       Number.MIN_VALUE,
       MAX_TIMER_DELAY_MS,
       false,
+      t,
     )
   for (const field of [
     'maxRequestImageBytes',
@@ -405,6 +493,7 @@ export function validateProfile(
         1,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
   if (
     owns(profile, 'maxRequestImageBytes') &&
@@ -418,7 +507,7 @@ export function validateProfile(
     profile.requestImageBudgetCount >
       Math.floor(profile.maxRequestImageBytes / 4)
   )
-    errors.push(tr('validation.imageBudgetExceedsBytes'))
+    errors.push(t('validation.imageBudgetExceedsBytes'))
   // The offload step is bounded by the count it removes from, so the adapter
   // refuses a quantum larger than the request's own image cap.
   if (
@@ -429,32 +518,32 @@ export function validateProfile(
     profile.imageOffloadCountQuantum > profile.maxRequestImages
   )
     errors.push(
-      tr('validation.quantumExceedsMax', {
-        field: tr('field.imageOffloadCountQuantum'),
-        max: tr('field.maxRequestImages'),
+      t('validation.quantumExceedsMax', {
+        field: t('field.imageOffloadCountQuantum'),
+        max: t('field.maxRequestImages'),
       }),
     )
   if (owns(profile, 'compat'))
-    validateCompat(profile.compat, tr('field.compat'), errors, api)
+    validateCompat(profile.compat, t('field.compat'), errors, api, t)
   if (owns(profile, 'retryPolicy'))
-    errors.push(...validateRetryPolicy(profile.retryPolicy))
+    errors.push(...validateRetryPolicy(profile.retryPolicy, t))
   if (owns(profile, 'models')) {
-    if (!Array.isArray(profile.models)) errors.push(tr('validation.models'))
+    if (!Array.isArray(profile.models)) errors.push(t('validation.models'))
     else {
       const ids = new Set<string>()
       profile.models.forEach((entry, index) => {
         errors.push(
-          ...validateModel(
-            entry,
-            tr('modelIndex', { index: index + 1 }),
-            true,
+          ...validateModel(entry, t('modelIndex', { index: index + 1 }), {
+            requireId: true,
             api,
-            namespace,
-          ),
+            schema: options.schema,
+            view: options.view,
+            t,
+          }),
         )
         if (isObject(entry) && typeof entry.id === 'string') {
           if (ids.has(entry.id))
-            errors.push(tr('validation.duplicateModel', { id: entry.id }))
+            errors.push(t('validation.duplicateModel', { id: entry.id }))
           ids.add(entry.id)
         }
       })
@@ -462,56 +551,55 @@ export function validateProfile(
   }
   if (owns(profile, 'modelOverrides')) {
     if (!isObject(profile.modelOverrides))
-      errors.push(tr('validation.overrides'))
+      errors.push(t('validation.overrides'))
     else
       for (const [id, entry] of Object.entries(profile.modelOverrides))
         errors.push(
-          ...validateModel(
-            entry,
-            tr('overrideId', { id }),
-            false,
+          ...validateModel(entry, t('overrideId', { id }), {
+            requireId: false,
             api,
-            namespace,
-          ),
+            schema: options.schema,
+            view: options.view,
+            t,
+          }),
         )
   }
   if (owns(profile, 'models') && owns(profile, 'modelOverrides'))
-    errors.push(tr('validation.catalogConflict'))
+    errors.push(t('validation.catalogConflict'))
   return errors
 }
 
-export function validateOfficialProfile(profile: unknown): string[] {
-  const errors: string[] = []
-  if (!isObject(profile))
-    return [tr('validation.object', { field: tr('official.title') })]
-  if (
-    owns(profile, 'apiKeyEnv') &&
-    !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(profile.apiKeyEnv))
-  )
-    errors.push(tr('validation.credentialRef'))
+/**
+ * Validate the DeepSeek Messages protocol fields shared by the official
+ * (`llm-deepseek`) and account (`llm-deepseek-account`) sections: the 20
+ * protocol fields, the two listing-timing fields, and the retry policy.
+ */
+function validateDeepSeekProtocolFields(
+  profile: Record<string, unknown>,
+  errors: string[],
+  t: Translator,
+): void {
   if (
     owns(profile, 'baseURL') &&
     (typeof profile.baseURL !== 'string' || profile.baseURL.trim().length === 0)
   )
-    errors.push(tr('validation.invalid', { field: tr('field.baseURL') }))
+    errors.push(t('validation.invalid', { field: t('field.baseURL') }))
   if (
     owns(profile, 'thinking') &&
     !OFFICIAL_THINKING.includes(String(profile.thinking))
   )
-    errors.push(tr('validation.invalid', { field: tr('field.thinking') }))
+    errors.push(t('validation.invalid', { field: t('field.thinking') }))
   if (
     owns(profile, 'reasoningEffort') &&
     !OFFICIAL_REASONING.includes(String(profile.reasoningEffort))
   )
-    errors.push(
-      tr('validation.invalid', { field: tr('field.reasoningEffort') }),
-    )
+    errors.push(t('validation.invalid', { field: t('field.reasoningEffort') }))
   if (
     profile.thinking === 'disabled' &&
     owns(profile, 'reasoningEffort') &&
     profile.reasoningEffort !== 'off'
   )
-    errors.push(tr('validation.thinkingDisabledReasoning'))
+    errors.push(t('validation.thinkingDisabledReasoning'))
   for (const field of [
     'maxTokens',
     'defaultContextWindow',
@@ -530,6 +618,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
         1,
         Number.MAX_SAFE_INTEGER,
         true,
+        t,
       )
   if (
     owns(profile, 'imageOffloadByteQuantum') &&
@@ -539,9 +628,9 @@ export function validateOfficialProfile(profile: unknown): string[] {
     profile.imageOffloadByteQuantum > profile.maxRequestFilesBytes
   )
     errors.push(
-      tr('validation.quantumExceedsMax', {
-        field: tr('field.imageOffloadByteQuantum'),
-        max: tr('field.maxRequestFilesBytes'),
+      t('validation.quantumExceedsMax', {
+        field: t('field.imageOffloadByteQuantum'),
+        max: t('field.maxRequestFilesBytes'),
       }),
     )
   if (
@@ -552,9 +641,9 @@ export function validateOfficialProfile(profile: unknown): string[] {
     profile.inlineImageOffloadByteQuantum > profile.maxInlineRequestImageBytes
   )
     errors.push(
-      tr('validation.quantumExceedsMax', {
-        field: tr('field.inlineImageOffloadByteQuantum'),
-        max: tr('field.maxInlineRequestImageBytes'),
+      t('validation.quantumExceedsMax', {
+        field: t('field.inlineImageOffloadByteQuantum'),
+        max: t('field.maxInlineRequestImageBytes'),
       }),
     )
   if (
@@ -565,9 +654,9 @@ export function validateOfficialProfile(profile: unknown): string[] {
     profile.imageOffloadCountQuantum > profile.maxImagesPerRequest
   )
     errors.push(
-      tr('validation.quantumExceedsMax', {
-        field: tr('field.imageOffloadCountQuantum'),
-        max: tr('field.maxImagesPerRequest'),
+      t('validation.quantumExceedsMax', {
+        field: t('field.imageOffloadCountQuantum'),
+        max: t('field.maxImagesPerRequest'),
       }),
     )
   if (owns(profile, 'fileUploadConcurrency'))
@@ -578,6 +667,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
       1,
       3,
       true,
+      t,
     )
   if (owns(profile, 'fileUploadMaxRetries'))
     numberError(
@@ -587,6 +677,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
       0,
       2,
       true,
+      t,
     )
   if (owns(profile, 'fileUploadRetryDelayMs'))
     numberError(
@@ -596,6 +687,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
       1,
       MAX_TIMER_DELAY_MS,
       true,
+      t,
     )
   // The listing refresh interval is the one delay where zero is meaningful: it
   // refreshes on every access and turns automatic refresh off.
@@ -605,8 +697,9 @@ export function validateOfficialProfile(profile: unknown): string[] {
       'field.modelsMaxAgeMs',
       errors,
       0,
-      MAX_TIMER_DELAY_MS,
+      Number.MAX_SAFE_INTEGER,
       true,
+      t,
     )
   for (const field of [
     'streamIdleTimeoutMs',
@@ -621,6 +714,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
         Number.MIN_VALUE,
         MAX_TIMER_DELAY_MS,
         false,
+        t,
       )
   if (owns(profile, 'fileExpiresAfterSeconds'))
     numberError(
@@ -630,6 +724,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
       3600,
       2592000,
       true,
+      t,
     )
   if (owns(profile, 'fileRefreshMarginSeconds'))
     numberError(
@@ -639,6 +734,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
       0,
       Number.MAX_SAFE_INTEGER,
       true,
+      t,
     )
   if (
     owns(profile, 'fileRefreshMarginSeconds') &&
@@ -647,7 +743,7 @@ export function validateOfficialProfile(profile: unknown): string[] {
     typeof profile.fileExpiresAfterSeconds === 'number' &&
     profile.fileRefreshMarginSeconds >= profile.fileExpiresAfterSeconds
   )
-    errors.push(tr('validation.fileRefreshOrder'))
+    errors.push(t('validation.fileRefreshOrder'))
   if (owns(profile, 'fileQuotaCleanupBatch'))
     numberError(
       profile.fileQuotaCleanupBatch,
@@ -656,106 +752,214 @@ export function validateOfficialProfile(profile: unknown): string[] {
       1,
       1000,
       true,
+      t,
     )
+  if (owns(profile, 'retryPolicy'))
+    errors.push(...validateRetryPolicy(profile.retryPolicy, t))
+}
+
+interface CatalogEntryOptions {
+  /** Whether the entry must carry a non-empty `id` (catalog entries do, overrides do not). */
+  requireId: boolean
+  /** Override entries are keyed by model ID and may not set `id` or `input`. */
+  overrideEntry?: boolean
+  /** Override entries may carry an empty `inputModalities` (absent/empty means inherited). */
+  allowEmptyModalities?: boolean
+  /** Without declared modalities, overrides inherit an unknown model (image limits allowed). */
+  inheritedImage?: boolean
+  t: Translator
+}
+
+/**
+ * Validate one DeepSeek catalog model or model-override entry.
+ *
+ * A catalog entry requires `id` and defaults absent `inputModalities` to
+ * text-only; an override entry is keyed by its dict key, rejects `id` and
+ * `input`, and inherits unknown modalities when it declares none.
+ */
+function validateCatalogEntry(
+  entry: unknown,
+  path: string,
+  options: CatalogEntryOptions,
+): string[] {
+  const t = options.t
+  const errors: string[] = []
+  if (!isObject(entry)) return [t('validation.object', { field: path })]
+  if (
+    options.requireId &&
+    (typeof entry.id !== 'string' || entry.id.trim().length === 0)
+  )
+    errors.push(t('validation.modelId', { index: path }))
+  if (options.overrideEntry === true && owns(entry, 'id'))
+    errors.push(t('validation.overrideIdForbidden'))
+  if (owns(entry, 'input')) {
+    if (options.overrideEntry === true)
+      errors.push(t('validation.overrideInputForbidden'))
+    else errors.push(t('validation.invalid', { field: `${path}.input` }))
+  }
+  if (
+    owns(entry, 'name') &&
+    (typeof entry.name !== 'string' || entry.name.trim().length === 0)
+  )
+    errors.push(t('validation.invalid', { field: `${path}.name` }))
+  if (owns(entry, 'description') && typeof entry.description !== 'string')
+    errors.push(t('validation.invalid', { field: `${path}.description` }))
+  if (
+    owns(entry, 'systemPromptUpdate') &&
+    entry.systemPromptUpdate !== 'in-history'
+  )
+    errors.push(
+      t('validation.invalid', { field: `${path}.systemPromptUpdate` }),
+    )
+  if (
+    owns(entry, 'toolUpdate') &&
+    !TOOL_UPDATES.includes(entry.toolUpdate as ToolUpdate)
+  )
+    errors.push(t('validation.invalid', { field: `${path}.toolUpdate` }))
+  for (const field of ['contextWindow', 'maxTokens'])
+    if (owns(entry, field))
+      numberError(
+        entry[field],
+        `field.${field}`,
+        errors,
+        1,
+        Number.MAX_SAFE_INTEGER,
+        true,
+        t,
+      )
+  const modalities = owns(entry, 'inputModalities')
+    ? entry.inputModalities
+    : undefined
+  if (modalities !== undefined) {
+    const list = Array.isArray(modalities)
+      ? (modalities as unknown[])
+      : undefined
+    const valid =
+      list !== undefined &&
+      (options.allowEmptyModalities === true || list.length > 0) &&
+      list.every((item) => MODALITIES.includes(item as Modality)) &&
+      new Set(list).size === list.length
+    if (!valid) errors.push(t('validation.modalities'))
+  }
+  const list = Array.isArray(modalities) ? (modalities as unknown[]) : undefined
+  const declared = list !== undefined && list.length > 0 ? list : undefined
+  const hasImage =
+    declared !== undefined
+      ? declared.includes('image')
+      : options.inheritedImage === true
+  if (!hasImage) {
+    if (owns(entry, 'imagePixelBudget') || owns(entry, 'imageTargetBytes'))
+      errors.push(t('validation.textOnlyImageLimits'))
+  } else {
+    if (owns(entry, 'imagePixelBudget') && entry.imagePixelBudget !== 'low')
+      numberError(
+        entry.imagePixelBudget,
+        'field.imagePixelBudget',
+        errors,
+        1,
+        Number.MAX_SAFE_INTEGER,
+        true,
+        t,
+      )
+    if (owns(entry, 'imageTargetBytes'))
+      numberError(
+        entry.imageTargetBytes,
+        'field.imageTargetBytes',
+        errors,
+        1,
+        MAX_IMAGE_BYTES,
+        true,
+        t,
+      )
+  }
+  return errors
+}
+
+/**
+ * Validate the official DeepSeek API-key section (`llm-deepseek`) before a write.
+ * @param profile - the section about to be written.
+ * @param options - translator for messages (schema/view accepted for uniformity).
+ * @returns the localized failures; empty when the section may be saved.
+ */
+export function validateOfficialProfile(
+  profile: unknown,
+  options: ValidationOptions = {},
+): string[] {
+  const t = options.t ?? translateEnglish
+  const errors: string[] = []
+  if (!isObject(profile))
+    return [t('validation.object', { field: t('official.title') })]
+  validateApiKeyEnv(profile, errors, t)
+  validateDeepSeekProtocolFields(profile, errors, t)
   if (owns(profile, 'models')) {
-    if (!Array.isArray(profile.models)) errors.push(tr('validation.models'))
+    if (!Array.isArray(profile.models)) errors.push(t('validation.models'))
     else {
       const seenIds = new Set<string>()
       profile.models.forEach((entry, index) => {
-        const path = tr('modelIndex', { index: index + 1 })
-        if (
-          !isObject(entry) ||
-          typeof entry.id !== 'string' ||
-          entry.id.trim().length === 0
+        const path = t('modelIndex', { index: index + 1 })
+        errors.push(
+          ...validateCatalogEntry(entry, path, {
+            requireId: true,
+            allowEmptyModalities: false,
+            inheritedImage: false,
+            t,
+          }),
         )
-          errors.push(tr('validation.modelId', { index: index + 1 }))
-        else {
+        if (
+          isObject(entry) &&
+          typeof entry.id === 'string' &&
+          entry.id.trim().length > 0
+        ) {
           if (seenIds.has(entry.id))
-            errors.push(tr('validation.duplicateModel', { id: entry.id }))
+            errors.push(t('validation.duplicateModel', { id: entry.id }))
           seenIds.add(entry.id)
-        }
-        if (isObject(entry)) {
-          if (
-            owns(entry, 'name') &&
-            (typeof entry.name !== 'string' || entry.name.trim().length === 0)
-          )
-            errors.push(tr('validation.invalid', { field: `${path}.name` }))
-          if (
-            owns(entry, 'systemPromptUpdate') &&
-            entry.systemPromptUpdate !== 'in-history'
-          )
-            errors.push(
-              tr('validation.invalid', { field: `${path}.systemPromptUpdate` }),
-            )
-          if (
-            owns(entry, 'toolUpdate') &&
-            !TOOL_UPDATES.includes(entry.toolUpdate as ToolUpdate)
-          )
-            errors.push(
-              tr('validation.invalid', { field: `${path}.toolUpdate` }),
-            )
-          for (const field of ['contextWindow', 'maxTokens'])
-            if (owns(entry, field))
-              numberError(
-                entry[field],
-                `field.${field}`,
-                errors,
-                1,
-                Number.MAX_SAFE_INTEGER,
-                true,
-              )
-          const modalities = owns(entry, 'inputModalities')
-            ? entry.inputModalities
-            : undefined
-          if (owns(entry, 'input'))
-            errors.push(tr('validation.invalid', { field: `${path}.input` }))
-          if (modalities !== undefined) {
-            if (
-              !Array.isArray(modalities) ||
-              modalities.length === 0 ||
-              modalities.some((item) => !MODALITIES.includes(item)) ||
-              new Set(modalities).size !== modalities.length
-            )
-              errors.push(tr('validation.modalities'))
-          }
-          const hasImage =
-            Array.isArray(modalities) && modalities.includes('image')
-          if (!hasImage) {
-            if (
-              owns(entry, 'imagePixelBudget') ||
-              owns(entry, 'imageTargetBytes')
-            )
-              errors.push(tr('validation.textOnlyImageLimits'))
-          } else {
-            if (owns(entry, 'imagePixelBudget')) {
-              const budget = entry.imagePixelBudget
-              if (budget !== 'low') {
-                numberError(
-                  budget,
-                  'field.imagePixelBudget',
-                  errors,
-                  1,
-                  Number.MAX_SAFE_INTEGER,
-                  true,
-                )
-              }
-            }
-            if (owns(entry, 'imageTargetBytes')) {
-              numberError(
-                entry.imageTargetBytes,
-                'field.imageTargetBytes',
-                errors,
-                1,
-                MAX_IMAGE_BYTES,
-                true,
-              )
-            }
-          }
         }
       })
     }
   }
-  if (owns(profile, 'retryPolicy'))
-    errors.push(...validateRetryPolicy(profile.retryPolicy))
+  return errors
+}
+
+/**
+ * Validate the DeepSeek account section (`llm-deepseek-account`) before a write.
+ *
+ * The account route shares the 22 Messages/listing fields with the official
+ * route, supplies its own catalog from the account `/models` listing, and
+ * authenticates through the account service: `models` and `apiKeyEnv` are
+ * explicitly refused, and each `modelOverrides` entry is keyed by model ID and
+ * may not set `id` or `input`.
+ * @param profile - the section about to be written.
+ * @param options - translator for messages (schema/view accepted for uniformity).
+ * @returns the localized failures; empty when the section may be saved.
+ */
+export function validateAccountProfile(
+  profile: unknown,
+  options: ValidationOptions = {},
+): string[] {
+  const t = options.t ?? translateEnglish
+  const errors: string[] = []
+  if (!isObject(profile))
+    return [t('validation.object', { field: t('account.title') })]
+  if (owns(profile, 'models')) errors.push(t('validation.accountModels'))
+  if (owns(profile, 'apiKeyEnv')) errors.push(t('validation.accountApiKey'))
+  validateDeepSeekProtocolFields(profile, errors, t)
+  if (owns(profile, 'modelOverrides')) {
+    if (!isObject(profile.modelOverrides))
+      errors.push(t('validation.overrides'))
+    else
+      for (const [id, entry] of Object.entries(profile.modelOverrides)) {
+        const path = t('overrideId', { id })
+        if (id.trim().length === 0) errors.push(t('validation.overrideKey'))
+        errors.push(
+          ...validateCatalogEntry(entry, path, {
+            requireId: false,
+            overrideEntry: true,
+            allowEmptyModalities: true,
+            inheritedImage: true,
+            t,
+          }),
+        )
+      }
+  }
   return errors
 }

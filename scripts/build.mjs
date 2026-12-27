@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
  * Build script:
- *   1. `tsc -p tsconfig.json` — type check + emit `lib/types`
+ *   1. `tsc -p tsconfig.json` — type check (.ts + .tsx) + emit `lib/types`
  *   2. `tsdown -c tsdown.config.mjs` — emit `lib/index.js` + `lib/client.js`
+ *
+ * The browser bundle is registered without stylesheet metadata; styles are
+ * injected at runtime from a plugin `ctx.effect`.
  *
  * `--check` runs tsc --noEmit instead of emitting and bundling.
  */

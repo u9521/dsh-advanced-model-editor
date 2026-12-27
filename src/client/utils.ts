@@ -1,9 +1,17 @@
-import type { ProviderProfile, RemoteResult } from './types.ts'
+import type { RemoteResult } from './types.ts'
 
 /** Accepted capacity spellings: a decimal count with an optional unit suffix. */
 const CAPACITY_PATTERN =
   /^(\d+(?:\.\d+)?)\s*([kmgtb]|kib|mib|gib|tib|kb|mb|gb|tb|ki|mi|gi|ti)?$/i
 
+/**
+ * Decimal count scales. The single-letter `B` suffix belongs to the
+ * K/M/G/B/T short-scale family (1B = 1,000,000,000), NOT to the byte unit:
+ * capacities are counts and byte limits spell binary sizes as `KiB`/`MiB`/
+ * `GiB`/`TiB` or decimal `KB`/`MB`/`GB`/`TB`. `1B` = 1e9 is covered by
+ * test/model-config.test.mjs ("parses K/M/G/B/T and Ki/Mi/Gi/Ti capacity
+ * spellings into numbers").
+ */
 const DECIMAL_SCALES: Record<string, number> = {
   k: 1_000,
   kb: 1_000,
@@ -109,7 +117,7 @@ export function equal(left: unknown, right: unknown): boolean {
   )
 }
 
-export function at(source: unknown, path: string[]): unknown {
+export function at(source: unknown, path: readonly string[]): unknown {
   let current: unknown = source
   for (const part of path) {
     if (!isObject(current) || !owns(current, part)) return undefined
@@ -118,19 +126,45 @@ export function at(source: unknown, path: string[]): unknown {
   return current
 }
 
-export function setIn(
-  source: ProviderProfile,
+/**
+ * Return a copy of one profile with a field replaced, deleting it when the
+ * value is undefined. Generic over the profile shape so official, account and
+ * pi-ai drafts all keep their own field types at the call site.
+ * @param source - the profile to copy.
+ * @param field - field key to replace.
+ * @param value - replacement value, or undefined to delete the field.
+ * @returns the copied profile.
+ */
+export function setIn<T extends object>(
+  source: T,
   field: string,
   value: unknown,
-): ProviderProfile {
-  const next = clone(source)
+): T {
+  const next: Record<string, unknown> = Object.fromEntries(
+    Object.entries(clone(source)),
+  )
   if (value === undefined) delete next[field]
   else next[field] = clone(value)
-  return next
+  return next as T
+}
+
+/**
+ * Read a Remote failure's message without assuming the concrete error class:
+ * the carrier's failure type is structural on the wire, so a plain
+ * `{ message }` stand-in and a full `RemoteError` both answer here.
+ * @param error - the failed call's error branch.
+ * @returns the human-readable message.
+ */
+export function remoteErrorMessage(error: unknown): string {
+  if (error !== null && typeof error === 'object' && 'message' in error) {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string') return message
+  }
+  return String(error)
 }
 
 export function valueOf<T>(response: RemoteResult<T>): T {
-  if (!response.ok) throw new Error(response.error.message)
+  if (!response.ok) throw new Error(remoteErrorMessage(response.error))
   return response.value
 }
 

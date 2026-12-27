@@ -1,8 +1,31 @@
-import type { LocaleDictionary } from './zh.ts'
+/**
+ * English copy for the advanced model configuration page.
+ *
+ * Nested dictionary flattened at registration by `flattenDictionary`; `en` is
+ * the single source of truth for `LocaleKey`, and `zh` is typed against the
+ * same shape so a missing or extra key is a compile error.
+ */
 
-export const en: LocaleDictionary = {
+export type FlattenKeys<T, Prefix extends string = ''> = {
+  [K in keyof T & string]: T[K] extends string
+    ? `${Prefix}${K}`
+    : T[K] extends Record<string, unknown>
+      ? FlattenKeys<T[K], `${Prefix}${K}.`>
+      : never
+}[keyof T & string]
+
+/** Deep copy of a dictionary's shape with every leaf widened to `string`. */
+export type LocaleShape<T> = {
+  [K in keyof T]: T[K] extends string ? string : LocaleShape<T[K]>
+}
+
+export const en = {
   nav: 'Advanced Model Configuration',
   title: 'Advanced Model Configuration',
+  page: {
+    summary:
+      'Edit provider routes, model catalogs, and wire-compatibility switches',
+  },
   refresh: 'Refresh provider settings',
   addBuiltIn: 'Add provider',
   addCustom: 'Add custom provider',
@@ -59,6 +82,76 @@ export const en: LocaleDictionary = {
   apiKeyStatus: 'API key ({status})',
   configured: 'configured',
   unconfigured: 'not configured',
+  summary: {
+    label: 'Configuration summary',
+    providers: 'Providers',
+    credentials: 'Configured credentials',
+    models: 'Custom models',
+  },
+  override: {
+    inherited: 'Inherited default',
+    overridden: 'Overridden',
+    clear: 'Reset to default',
+  },
+  changeBar: {
+    label: 'Unsaved changes',
+    unsaved: '{count} unsaved changes',
+    discard: 'Discard',
+    save: 'Save',
+    saving: 'Saving…',
+  },
+  confirm: {
+    deleteTitle: 'Delete provider?',
+    deleteDescription:
+      'This removes the provider configuration. This cannot be undone.',
+    credentialHint:
+      'The stored API key reference {ref} will also be cleared. Other providers sharing it will lose the key too.',
+    deleteAction: 'Delete provider',
+    cancel: 'Cancel',
+  },
+  toast: {
+    saved: 'Configuration saved',
+    providerDeleted: 'Provider deleted',
+    providerAdded: 'Provider added',
+    defaultsRestored: 'Default model list restored',
+    saveFailed: 'Failed to save configuration',
+    deleteFailed: 'Failed to delete provider',
+    addFailed: 'Failed to add provider',
+    restoreFailed: 'Failed to restore the default model list',
+  },
+  error: {
+    title: 'Unable to load model configuration',
+    description: 'The provider directory or settings could not be read.',
+    retry: 'Retry',
+  },
+  emptyState: {
+    title: 'No model providers configured',
+    description: 'Add a built-in provider or a custom provider to get started.',
+    action: 'Add custom provider',
+  },
+  skeleton: {
+    label: 'Loading model configuration',
+  },
+  account: {
+    title: 'DeepSeek Account',
+    description:
+      'Uses your signed-in DeepSeek account. Requests authenticate through the account service instead of an API key.',
+    authTitle: 'Account authentication',
+    authReadOnly:
+      'Authentication is managed by the DeepSeek account sign-in. This route stores no API key and cannot set one here.',
+    authBadge: 'Account sign-in',
+    catalogTitle: 'Account model catalog',
+    catalogDescription:
+      'The model catalog is supplied by the account /models listing. Use model overrides to adjust individual models.',
+    modelOverridesDescription:
+      'Overrides are keyed by model ID and layered over the account listing and built-in catalog. Entries cannot set id or input.',
+    overrideKeyPlaceholder: 'Model ID',
+    overridesEmpty: 'No model overrides',
+    addOverride: 'Add model override',
+    removeOverride: 'Remove override',
+    readOnly:
+      'The model catalog follows the account listing and cannot be edited directly.',
+  },
   field: {
     routeId: 'Provider ID',
     builtInProvider: 'Built-in provider',
@@ -151,7 +244,7 @@ export const en: LocaleDictionary = {
     imageTargetBytes: '2M',
     requestImageBudgetCount: '20',
     requestImagePixelBudget: '4M',
-    requestImageMaxDimension: '2048',
+    requestImageMaxDimension: '2000',
     requestImageMaxBytes: '1M',
     maxRequestImages: '50',
     maxRequestImageBytes: '20M',
@@ -251,6 +344,15 @@ export const en: LocaleDictionary = {
     writeConflict:
       'This configuration changed elsewhere. It has been reloaded; review and retry.',
     json: 'Enter a valid JSON object.',
+    accountModels:
+      'The account route takes its model catalog from the account listing; remove models and use modelOverrides instead.',
+    accountApiKey:
+      'The account route authenticates through the DeepSeek account; apiKeyEnv is not configurable.',
+    overrideIdForbidden:
+      'Model override entries are keyed by model ID and cannot set id.',
+    overrideInputForbidden:
+      'Model override entries cannot set input; use inputModalities.',
+    overrideKey: 'Model override keys must be non-empty model IDs.',
   },
   action: {
     delete: 'Delete',
@@ -266,6 +368,14 @@ export const en: LocaleDictionary = {
     createProvider: 'Add custom provider',
     adding: 'Adding…',
     addProvider: 'Add provider',
+    refresh: 'Refresh',
+    addBuiltIn: 'Add built-in provider',
+    addCustom: 'Add custom provider',
+    retry: 'Retry',
+    save: 'Save',
+    discard: 'Discard changes',
+    close: 'Close',
+    confirm: 'Confirm',
   },
   credential: {
     label: 'API key ({status})',
@@ -282,6 +392,7 @@ export const en: LocaleDictionary = {
     providerOnly: 'Deleting removes this provider configuration.',
   },
   listing: {
+    title: 'Model listing',
     following:
       'This catalog is the built-in one, so the route also follows the service model listing on the official endpoint.',
     customized:
@@ -300,6 +411,12 @@ export const en: LocaleDictionary = {
     models: 'Model catalog',
     vision: 'Vision and files',
     flowRetry: 'Stream and retry',
+    official: 'DeepSeek Official',
+    account: 'DeepSeek Account',
+    builtIn: 'Built-in providers',
+    custom: 'Custom providers',
+    accountAuth: 'Account authentication',
+    accountCatalog: 'Account model catalog',
   },
   option: {
     thinking: {
@@ -321,10 +438,23 @@ export const en: LocaleDictionary = {
       auto: 'Auto',
     },
   },
-  provider: { label: 'Provider', custom: 'Custom', builtIn: 'Built-in' },
+  provider: {
+    label: 'Provider',
+    custom: 'Custom',
+    builtIn: 'Built-in',
+    active: 'Active',
+    inactive: 'Inactive',
+    configured: 'Configured',
+    unconfigured: 'Not configured',
+    userAdded: 'User added',
+  },
   custom: { title: 'Add custom provider' },
   builtin: { title: 'Add provider' },
-  official: { title: 'DeepSeek Official', fixed: 'Built-in · cannot delete' },
+  official: {
+    title: 'DeepSeek Official',
+    fixed: 'Built-in · cannot delete',
+    description: 'Built-in DeepSeek API route authenticated with an API key.',
+  },
   controls: {
     field: { override: '{label}: override inherited value' },
     select: { unset: 'Not set', auto: 'Auto-detect' },
@@ -384,6 +514,8 @@ export const en: LocaleDictionary = {
       vllmPriorityPlaceholder: 'e.g. 0 (integer, lower runs earlier)',
       supportsStrictMode: 'Strict tool mode support',
       supportsMaxOutputTokens: 'max_output_tokens support',
+      thinkingConfig: 'Thinking configuration',
+      requiresToolCallId: 'Tool calls require id',
       cacheControlFormat: 'Prompt cache marker format',
       promptCacheKeyMode: 'Prompt cache key mode',
       supportsLongCacheRetention: 'Long cache retention support',
@@ -403,6 +535,10 @@ export const en: LocaleDictionary = {
       chatTemplateArgs: 'Chat template args',
       chatTemplateArgsPlaceholder:
         '{"thinking_budget": {"$var": "thinking.budget"}}',
+    },
+    thinkingConfig: {
+      level: 'Level',
+      budget: 'Token budget',
     },
     thinkingFormat: {
       openai: 'OpenAI',
@@ -446,6 +582,11 @@ export const en: LocaleDictionary = {
     },
   },
   models: {
+    summary: '{count} models',
+    summaryEmpty: 'No models',
+    empty: 'No models configured',
+    overridesEmpty: 'No model overrides',
+    readonlyCatalog: 'The model catalog follows the account listing.',
     field: {
       id: 'Model ID',
       name: 'Display name',
@@ -501,6 +642,14 @@ export const en: LocaleDictionary = {
       remove: 'Remove model',
       addOverride: 'Add catalog override',
       add: 'Add model',
+      cloneTooltip: 'Duplicate model',
+      removeTooltip: 'Delete model',
+      expand: 'Expand model list',
+      collapse: 'Collapse model list',
+      removeOverride: 'Remove override',
     },
   },
 }
+
+/** Every dotted leaf key in the English dictionary. */
+export type LocaleKey = FlattenKeys<typeof en>

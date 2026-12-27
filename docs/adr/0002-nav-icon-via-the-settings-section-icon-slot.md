@@ -1,5 +1,7 @@
 # ADR-0002: The nav glyph comes from `settings.section.icon`, not from the shell's DOM
 
+Status: Superseded (DSH 0.4.0-rc.1 — migrated to the plugins.row.config component row inline config page, key @local/dsh-advanced-model-editor#model-advanced)
+
 - **Status:** accepted
 - **Date:** 2026-11-05
 - **Supersedes:** the nav-icon paragraph of [ADR-0001](./0001-standalone-section-and-one-model-list.md)

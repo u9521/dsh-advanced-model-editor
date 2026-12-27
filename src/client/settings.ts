@@ -9,11 +9,7 @@ import type {
   SettingsDescribeFace,
   SettingsSchemaService,
 } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { tr } from './i18n.ts'
-import type {
-  SettingsNamespaceView as LocalSettingsNamespaceView,
-  SettingsPathOp,
-} from './types.ts'
+import { translateEnglish, type Translator } from './locales/index.ts'
 
 export type {
   ConfigForms,
@@ -31,6 +27,33 @@ export type ConfigForm<T = unknown> = OfficialConfigForm<T>
 export interface SettingsServices {
   configForms: ConfigForms
   settingsSchema: SettingsSchemaService
+}
+
+/**
+ * Rehydrated schema nodes by their serialized envelope. `settings.describe`
+ * publishes a fresh `schema` object per namespace view and every introspection
+ * helper would otherwise rehydrate the same tree again; the WeakMap keeps one
+ * live node per published envelope and lets an old envelope be collected.
+ */
+const rehydratedSchemas = new WeakMap<object, SchemaNode>()
+
+/**
+ * Rehydrate (or reuse) the schema root one namespace view carries.
+ * @param schema - settings schema service.
+ * @param view - namespace view carrying the serialized schema envelope.
+ * @returns the live root node, or undefined when the envelope is not an object.
+ */
+function schemaRoot(
+  schema: SettingsSchemaService,
+  view: SettingsNamespaceView,
+): SchemaNode | undefined {
+  const serialized = view.schema
+  if (serialized === null || typeof serialized !== 'object') return undefined
+  const cached = rehydratedSchemas.get(serialized)
+  if (cached !== undefined) return cached
+  const node = schema.rehydrate(serialized)
+  rehydratedSchemas.set(serialized, node)
+  return node
 }
 
 /**
@@ -67,19 +90,20 @@ export function ensureDescribe(describe: SettingsDescribeFace): void {
  */
 export async function writeOps(
   form: ConfigForm,
-  ops: readonly (SettingsPathOp | SettingsPathOpView)[],
+  ops: readonly SettingsPathOpView[],
 ): Promise<boolean> {
   if (ops.length === 0) return true
-  return await form.mutate(ops as readonly SettingsPathOpView[])
+  return await form.mutate(ops)
 }
 
 /**
  * The message shown when a queued write was refused. The shared queue has
  * already reloaded the document, so the draft is stale rather than corrupt.
+ * @param t - translator for the active language; defaults to English.
  * @returns the localized conflict message.
  */
-export function conflictMessage(): string {
-  return tr('validation.writeConflict')
+export function conflictMessage(t: Translator = translateEnglish): string {
+  return t('validation.writeConflict')
 }
 
 /**
@@ -90,12 +114,14 @@ export function conflictMessage(): string {
  * @returns the declared keys, or an empty list when the node is absent.
  */
 export function objectFields(
-  schema: SettingsServices['settingsSchema'],
-  view: LocalSettingsNamespaceView | undefined,
+  schema: SettingsSchemaService,
+  view: SettingsNamespaceView | undefined,
   path: readonly string[],
 ): string[] {
   if (view === undefined) return []
-  const node = schema.nodeAtPath(schema.rehydrate(view.schema), path)
+  const root = schemaRoot(schema, view)
+  if (root === undefined) return []
+  const node = schema.nodeAtPath(root, path)
   if (node === undefined || node.type !== 'object' || node.dict === undefined)
     return []
   return Object.keys(node.dict)
@@ -109,12 +135,14 @@ export function objectFields(
  * @returns the string members, or an empty list when the node is absent.
  */
 export function unionValues(
-  schema: SettingsServices['settingsSchema'],
-  view: LocalSettingsNamespaceView | undefined,
+  schema: SettingsSchemaService,
+  view: SettingsNamespaceView | undefined,
   path: readonly string[],
 ): string[] {
   if (view === undefined) return []
-  const node = schema.nodeAtPath(schema.rehydrate(view.schema), path)
+  const root = schemaRoot(schema, view)
+  if (root === undefined) return []
+  const node = schema.nodeAtPath(root, path)
   if (node === undefined || node.type !== 'union' || node.list === undefined)
     return []
   return node.list.flatMap((member) =>
@@ -136,12 +164,14 @@ export function unionValues(
  * @returns the declared default, or undefined when the node declares none.
  */
 export function schemaDefault(
-  schema: SettingsServices['settingsSchema'],
-  view: LocalSettingsNamespaceView | undefined,
+  schema: SettingsSchemaService,
+  view: SettingsNamespaceView | undefined,
   path: readonly string[],
 ): unknown {
   if (view === undefined) return undefined
-  const node = schema.nodeAtPath(schema.rehydrate(view.schema), path)
+  const root = schemaRoot(schema, view)
+  if (root === undefined) return undefined
+  const node = schema.nodeAtPath(root, path)
   return node?.meta?.default
 }
 
@@ -154,12 +184,14 @@ export function schemaDefault(
  * @returns the declared keys, or an empty list when the node is absent.
  */
 export function dictKeys(
-  schema: SettingsServices['settingsSchema'],
-  view: LocalSettingsNamespaceView | undefined,
+  schema: SettingsSchemaService,
+  view: SettingsNamespaceView | undefined,
   path: readonly string[],
 ): string[] {
   if (view === undefined) return []
-  let node = schema.nodeAtPath(schema.rehydrate(view.schema), path)
+  const root = schemaRoot(schema, view)
+  if (root === undefined) return []
+  let node = schema.nodeAtPath(root, path)
   if (node?.type === 'union')
     node = node.list?.find((member) => member.type === 'dict')
   if (node?.type !== 'dict') return []
